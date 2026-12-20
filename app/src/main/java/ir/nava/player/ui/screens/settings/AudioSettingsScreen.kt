@@ -113,7 +113,7 @@ fun AudioSettingsScreen(onBack: () -> Unit) {
         Spacer(Modifier.height(14.dp))
 
         SettingsGroup(title = "اکولایزر") {
-            EqualizerPanel()
+            EqualizerPanel(showHeader = false)
         }
 
         Spacer(Modifier.height(14.dp))

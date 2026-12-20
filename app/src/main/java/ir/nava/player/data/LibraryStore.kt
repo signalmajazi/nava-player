@@ -372,6 +372,21 @@ class LibraryStore(context: Context) {
         get() = prefs.getString(KEY_EQ_BANDS, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_EQ_BANDS, value).apply()
 
+    /** Automatically pick an equalizer preset that matches the current song's genre. */
+    var equalizerAutoPreset: Boolean
+        get() = prefs.getBoolean(KEY_EQ_AUTO, true)
+        set(value) = prefs.edit().putBoolean(KEY_EQ_AUTO, value).apply()
+
+    /** User-made presets, one per line: "name|band:level;band:level". */
+    var equalizerCustomPresets: String
+        get() = prefs.getString(KEY_EQ_CUSTOM, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_EQ_CUSTOM, value).apply()
+
+    /** Index of the active user-made preset, or -1. */
+    var equalizerCustomActive: Int
+        get() = prefs.getInt(KEY_EQ_CUSTOM_ACTIVE, -1)
+        set(value) = prefs.edit().putInt(KEY_EQ_CUSTOM_ACTIVE, value).apply()
+
     var sleepTimerMinutes: Int
         get() = prefs.getInt(KEY_SLEEP, 0)
         set(value) = prefs.edit().putInt(KEY_SLEEP, value).apply()
@@ -625,5 +640,8 @@ class LibraryStore(context: Context) {
         private const val KEY_BASS = "fx_bass"
         private const val KEY_VIRTUALIZER = "fx_virtualizer"
         private const val KEY_LOUDNESS = "fx_loudness"
+        private const val KEY_EQ_AUTO = "eq_auto_preset"
+        private const val KEY_EQ_CUSTOM = "eq_custom_presets"
+        private const val KEY_EQ_CUSTOM_ACTIVE = "eq_custom_active"
     }
 }

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
+import android.os.Bundle
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -63,6 +64,8 @@ class PlaybackService : MediaLibraryService() {
     private var ducked = false
     private var lostWhileCamera = false
     private var crossfadeJob: Job? = null
+    /** Media id the equalizer was last auto-tuned for; repeat does not reset a manual pick. */
+    private var eqTrackMediaId: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -97,6 +100,11 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                val mediaId = mediaItem?.mediaId
+                if (mediaId != eqTrackMediaId) {
+                    eqTrackMediaId = mediaId
+                    EqualizerController.onTrackChanged(mediaItem?.mediaMetadata?.extras?.getString("genre"))
+                }
                 if (store.crossfadeEnabled) {
                     exo.volume = 0f
                     fadeTo(1f, store.crossfadeMs)
@@ -300,7 +308,8 @@ class PlaybackService : MediaLibraryService() {
                 .setArtist(track.artist)
                 .setAlbumTitle(track.album)
                 .setDurationMs(track.durationMs)
-                .setArtworkUri(runCatching { track.artworkUri }.getOrNull())
+                .setArtworkUri(runCatching { track.artworkUri }.getOrNull()?.takeIf { it.toString().isNotBlank() })
+                .setExtras(Bundle().apply { putString("genre", track.genre) })
                 .setIsBrowsable(false)
                 .setIsPlayable(true)
                 .build()

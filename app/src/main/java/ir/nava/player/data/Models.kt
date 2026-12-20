@@ -24,8 +24,16 @@ data class AudioTrack(
     val customArtwork: String? = null
 ) {
     val artworkUri: Uri
-        get() = customArtwork?.let { Uri.parse("file://$it") }
-            ?: Uri.parse("content://media/external/audio/albumart/$albumId")
+        get() {
+            customArtwork?.let { return Uri.parse("file://$it") }
+            // A song with no real album must not borrow the "unknown album"
+            // picture, which MediaStore can fill from some other file.
+            val unknownAlbum = album.isBlank() ||
+                album == "آلبوم ناشناس" ||
+                album.equals("<unknown>", ignoreCase = true)
+            if (albumId <= 0L || unknownAlbum) return Uri.EMPTY
+            return Uri.parse("content://media/external/audio/albumart/$albumId")
+        }
 }
 
 /** A video found on the device. */

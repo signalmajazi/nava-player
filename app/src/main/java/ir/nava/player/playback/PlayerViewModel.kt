@@ -2,6 +2,7 @@ package ir.nava.player.playback
 
 import android.app.Application
 import android.content.ComponentName
+import android.os.Bundle
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -205,9 +206,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller ?: return
         if (tracks.isEmpty()) return
         val index = startIndex.coerceIn(0, tracks.lastIndex)
+        val track = tracks[index]
+        // Tapping the song that is already loaded must not restart it or
+        // bring up the resume dialog; it only resumes if it was paused.
+        val mediaId = track.id.toString()
+        val currentId = c.currentMediaItem?.mediaId
+        if (currentId == mediaId || currentId == "audio:$mediaId") {
+            if (_resumePrompt.value == null && !c.isPlaying) {
+                if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                c.play()
+            }
+            return
+        }
         val items = tracks.map { it.toMediaItem() }
         c.setMediaItems(items, index, 0L)
-        val track = tracks[index]
         val saved = store.positionFor(track.id)
         val canResume = saved > 5_000L &&
             (track.durationMs <= 0L || saved < track.durationMs - 4_000L)
@@ -346,6 +358,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun playQueueItem(index: Int) {
         val c = controller ?: return
         if (index in 0 until c.mediaItemCount) {
+            if (index == c.currentMediaItemIndex) {
+                // Already playing or paused on this item: never seek back to zero.
+                if (!c.isPlaying) {
+                    if (c.playbackState == Player.STATE_IDLE) c.prepare()
+                    c.play()
+                }
+                return
+            }
             c.seekTo(index, 0L)
             c.prepare()
             c.play()
@@ -480,7 +500,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     .setTitle(title)
                     .setArtist(artist)
                     .setAlbumTitle(album)
-                    .setArtworkUri(artworkUri)
+                    .setArtworkUri(artworkUri.takeIf { it.toString().isNotBlank() })
+                    .setExtras(Bundle().apply { putString("genre", genre) })
                     .setIsBrowsable(false)
                     .setIsPlayable(true)
                     .build()

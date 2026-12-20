@@ -643,10 +643,6 @@ fun PlayerScreen(
                     .padding(bottom = 20.dp)
                     .navigationBarsPadding()
             ) {
-                SheetTitle(
-                    title = "اکولایزر",
-                    subtitle = "پریست آماده یا تنظیم دستی باندها"
-                )
                 EqualizerPanel()
             }
         }

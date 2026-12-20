@@ -31,8 +31,15 @@ object EqualizerController {
         val loudnessGainMb: Int = 0,
         val bassSupported: Boolean = false,
         val virtualizerSupported: Boolean = false,
-        val loudnessSupported: Boolean = false
+        val loudnessSupported: Boolean = false,
+        val autoEnabled: Boolean = true,
+        val autoGenre: String = "",
+        val autoPresetName: String? = null,
+        val customPresets: List<String> = emptyList(),
+        val activeCustomIndex: Int = -1
     )
+
+    data class CustomPreset(val name: String, val bands: List<Pair<Short, Short>>)
 
     private var store: LibraryStore? = null
     private var equalizer: Equalizer? = null
@@ -41,6 +48,9 @@ object EqualizerController {
     private var loudness: LoudnessEnhancer? = null
     private var player: ExoPlayer? = null
     private var analyticsListener: AnalyticsListener? = null
+    private var currentGenre: String? = null
+    /** True once the user picked a preset or moved a band for the current track. */
+    private var manualOverride = false
 
     fun init(context: Context) {
         store = LibraryStore(context.applicationContext)
@@ -79,6 +89,7 @@ object EqualizerController {
             val eq = Equalizer(0, sessionId)
             equalizer = eq
             applyStored(eq)
+            applyAutoPreset()
         }
         runCatching { bassBoost = BassBoost(0, sessionId).also { applyBass(it) } }
         runCatching { virtualizer = Virtualizer(0, sessionId).also { applyVirtualizer(it) } }
@@ -158,8 +169,10 @@ object EqualizerController {
                 }
             }
         }
+        manualOverride = true
         prefs?.equalizerBands = ""
         prefs?.equalizerPreset = -1
+        prefs?.equalizerCustomActive = -1
         setBassStrength(0)
         setVirtualizerStrength(0)
         setLoudnessGain(0)
@@ -185,7 +198,9 @@ object EqualizerController {
         val prefs = store ?: return
         val eq = equalizer ?: return
         runCatching {
+            manualOverride = true
             prefs.equalizerPreset = index
+            prefs.equalizerCustomActive = -1
             eq.usePreset(index.toShort())
             persistBands(eq)
         }
@@ -195,8 +210,10 @@ object EqualizerController {
         val prefs = store ?: return
         val eq = equalizer ?: return
         runCatching {
+            manualOverride = true
             eq.setBandLevel(bandIndex, level)
             prefs.equalizerPreset = -1
+            prefs.equalizerCustomActive = -1
             persistBands(eq)
         }
     }
@@ -210,16 +227,164 @@ object EqualizerController {
         prefs.equalizerBands = text
     }
 
+    /* ---------------- automatic preset per song ---------------- */
+
+    /**
+     * Called whenever the playing track changes. The genre comes from the
+     * track tags; when automatic mode is on the matching preset is selected.
+     * A manual pick stays until the next track starts.
+     */
+    fun onTrackChanged(genre: String?) {
+        currentGenre = genre?.trim()?.takeIf { it.isNotEmpty() }
+        manualOverride = false
+        applyAutoPreset()
+    }
+
+    fun setAutoPresetEnabled(enabled: Boolean) {
+        store?.equalizerAutoPreset = enabled
+        if (enabled) {
+            manualOverride = false
+            applyAutoPreset()
+        }
+    }
+
+    private fun applyAutoPreset() {
+        val prefs = store ?: return
+        if (!prefs.equalizerAutoPreset) return
+        if (manualOverride) return
+        val eq = equalizer ?: return
+        runCatching {
+            val names = (0 until eq.numberOfPresets.toInt()).map { i ->
+                persianPreset(eq.getPresetName(i.toShort()))
+            }
+            val index = presetIndexForGenre(currentGenre, names)
+            if (index >= 0) {
+                prefs.equalizerPreset = index
+                prefs.equalizerCustomActive = -1
+                eq.usePreset(index.toShort())
+                persistBands(eq)
+            }
+        }
+    }
+
+    /** Maps a genre tag to one of the equalizer's own presets. */
+    private fun presetIndexForGenre(genre: String?, names: List<String>): Int {
+        if (names.isEmpty()) return -1
+        val g = genre?.lowercase()?.trim().orEmpty()
+        val wanted = when {
+            g.isEmpty() -> null
+            listOf("metal", "متال", "heavy").any { g.contains(it) } -> "متال"
+            listOf("hip-hop", "hip hop", "hiphop", "rap", "رپ", "هیپ").any { g.contains(it) } -> "هیپ‌هاپ"
+            listOf("rock", "راک").any { g.contains(it) } -> "راک"
+            listOf("pop", "پاپ").any { g.contains(it) } -> "پاپ"
+            listOf("jazz", "جاز").any { g.contains(it) } -> "جاز"
+            listOf("classical", "کلاسیک").any { g.contains(it) } -> "کلاسیک"
+            listOf("dance", "electronic", "edm", "techno", "house", "دنس", "الکترونیک").any { g.contains(it) } -> "دنس"
+            listOf("folk", "traditional", "persian", "iranian", "سنتی", "فولک", "ایرانی").any { g.contains(it) } -> "فولک"
+            listOf("vocal", "آواز", "وکال").any { g.contains(it) } -> "وکال"
+            listOf("bass", "dubstep", "trap", "بیس").any { g.contains(it) } -> "بیس‌بوست"
+            listOf("treble", "تربل").any { g.contains(it) } -> "تربل‌بوست"
+            else -> null
+        }
+        val target = wanted ?: "عادی"
+        names.indexOf(target).let { if (it >= 0) return it }
+        return names.indexOf("تخت")
+    }
+
+    /* ---------------- user-made presets ---------------- */
+
+    fun customPresets(): List<CustomPreset> {
+        val raw = store?.equalizerCustomPresets.orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return raw.split('\n').mapNotNull { line ->
+            val sep = line.indexOf('|')
+            if (sep <= 0) return@mapNotNull null
+            val name = line.substring(0, sep).trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val bands = line.substring(sep + 1).split(';').mapNotNull { entry ->
+                val parts = entry.split(':')
+                if (parts.size != 2) return@mapNotNull null
+                val band = parts[0].toShortOrNull()
+                val level = parts[1].toShortOrNull()
+                if (band == null || level == null) null else band to level
+            }
+            CustomPreset(name, bands)
+        }
+    }
+
+    private fun encodeCustom(presets: List<CustomPreset>): String = presets.joinToString("\n") { p ->
+        p.name + "|" + p.bands.joinToString(";") { "${it.first}:${it.second}" }
+    }
+
+    /** Saves the current band levels under [rawName]; returns true on success. */
+    fun saveCustomPreset(rawName: String): Boolean {
+        val eq = equalizer ?: return false
+        val prefs = store ?: return false
+        val name = rawName.trim()
+            .replace("|", " ")
+            .replace("\n", " ")
+            .take(24)
+        if (name.isEmpty()) return false
+        val bands = runCatching {
+            (0 until eq.numberOfBands.toInt()).map { i ->
+                val band = i.toShort()
+                band to eq.getBandLevel(band)
+            }
+        }.getOrNull() ?: return false
+        val others = customPresets().filterNot { it.name == name }
+        val list = others + CustomPreset(name, bands)
+        manualOverride = true
+        prefs.equalizerCustomPresets = encodeCustom(list)
+        prefs.equalizerPreset = -1
+        prefs.equalizerCustomActive = list.indexOfFirst { it.name == name }
+        return true
+    }
+
+    fun applyCustomPreset(index: Int) {
+        val prefs = store ?: return
+        val eq = equalizer ?: return
+        val preset = customPresets().getOrNull(index) ?: return
+        runCatching {
+            manualOverride = true
+            val bandCount = eq.numberOfBands.toInt()
+            preset.bands.forEach { (band, level) ->
+                if (band.toInt() in 0 until bandCount) eq.setBandLevel(band, level)
+            }
+            prefs.equalizerPreset = -1
+            prefs.equalizerCustomActive = index
+            persistBands(eq)
+        }
+    }
+
+    fun deleteCustomPreset(index: Int) {
+        val prefs = store ?: return
+        val list = customPresets().toMutableList()
+        if (index !in list.indices) return
+        list.removeAt(index)
+        prefs.equalizerCustomPresets = encodeCustom(list)
+        val active = prefs.equalizerCustomActive
+        prefs.equalizerCustomActive = when {
+            active == index -> -1
+            active > index -> active - 1
+            else -> active
+        }
+    }
+
     fun snapshot(): EqState {
         val eq = equalizer
         val prefs = store
+        val customNames = customPresets().map { it.name }
         if (eq == null) {
             return EqState(
                 available = false,
                 enabled = prefs?.equalizerEnabled ?: false,
                 bassStrength = prefs?.bassStrength ?: 0,
                 virtualizerStrength = prefs?.virtualizerStrength ?: 0,
-                loudnessGainMb = prefs?.loudnessGainMb ?: 0
+                loudnessGainMb = prefs?.loudnessGainMb ?: 0,
+                autoEnabled = prefs?.equalizerAutoPreset ?: true,
+                autoGenre = currentGenre.orEmpty(),
+                customPresets = customNames,
+                activeCustomIndex = prefs?.equalizerCustomActive ?: -1
             )
         }
         return runCatching {
@@ -235,6 +400,8 @@ object EqualizerController {
             val presets = (0 until eq.numberOfPresets.toInt()).map { i ->
                 persianPreset(eq.getPresetName(i.toShort()))
             }
+            val autoEnabled = prefs?.equalizerAutoPreset ?: true
+            val autoIndex = if (autoEnabled) presetIndexForGenre(currentGenre, presets) else -1
             EqState(
                 available = true,
                 enabled = eq.enabled,
@@ -248,7 +415,12 @@ object EqualizerController {
                 loudnessGainMb = prefs?.loudnessGainMb ?: 0,
                 bassSupported = bassBoost != null,
                 virtualizerSupported = virtualizer != null,
-                loudnessSupported = loudness != null
+                loudnessSupported = loudness != null,
+                autoEnabled = autoEnabled,
+                autoGenre = currentGenre.orEmpty(),
+                autoPresetName = if (autoIndex >= 0) presets.getOrNull(autoIndex) else null,
+                customPresets = customNames,
+                activeCustomIndex = prefs?.equalizerCustomActive ?: -1
             )
         }.getOrElse { EqState(available = false, enabled = prefs?.equalizerEnabled ?: false) }
     }

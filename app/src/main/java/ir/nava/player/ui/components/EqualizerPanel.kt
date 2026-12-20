@@ -1,6 +1,7 @@
 package ir.nava.player.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -18,13 +19,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -53,25 +64,48 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Ten-band style equalizer: preset chips on top, vertical band sliders
- * below and two knobs for quick bass / treble shaping.
+ * Equalizer panel: automatic preset by song genre, ready-made and user-made
+ * presets, vertical band sliders and two knobs for quick bass / treble.
+ * The title is drawn once here; pass [showHeader] = false where a surrounding
+ * section already prints the title.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun EqualizerPanel(modifier: Modifier = Modifier) {
+fun EqualizerPanel(modifier: Modifier = Modifier, showHeader: Boolean = true) {
     var snapshot by remember { mutableStateOf(EqualizerController.snapshot()) }
     var bands by remember { mutableStateOf(snapshot.bands) }
     var presetIndex by remember { mutableStateOf(snapshot.presetIndex) }
+    var customActive by remember { mutableStateOf(snapshot.activeCustomIndex) }
     var enabled by remember { mutableStateOf(snapshot.enabled) }
+    var autoEnabled by remember { mutableStateOf(snapshot.autoEnabled) }
     var bass by remember { mutableFloatStateOf(snapshot.bassStrength.toFloat()) }
     var width by remember { mutableFloatStateOf(snapshot.virtualizerStrength.toFloat()) }
     var loudness by remember { mutableFloatStateOf(snapshot.loudnessGainMb.toFloat()) }
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+
+    fun refresh() {
+        val fresh = EqualizerController.snapshot()
+        snapshot = fresh
+        if (fresh.available) {
+            bands = fresh.bands
+            presetIndex = fresh.presetIndex
+            customActive = fresh.activeCustomIndex
+            enabled = fresh.enabled
+            autoEnabled = fresh.autoEnabled
+            bass = fresh.bassStrength.toFloat()
+            width = fresh.virtualizerStrength.toFloat()
+            loudness = fresh.loudnessGainMb.toFloat()
+        }
+    }
 
     LaunchedEffect(snapshot) {
         if (snapshot.available) {
             bands = snapshot.bands
             presetIndex = snapshot.presetIndex
+            customActive = snapshot.activeCustomIndex
             enabled = snapshot.enabled
+            autoEnabled = snapshot.autoEnabled
             bass = snapshot.bassStrength.toFloat()
             width = snapshot.virtualizerStrength.toFloat()
             loudness = snapshot.loudnessGainMb.toFloat()
@@ -84,38 +118,82 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                 delay(1_500)
                 val fresh = EqualizerController.snapshot()
                 if (fresh.available) {
-                    snapshot = fresh
-                    bands = fresh.bands
-                    presetIndex = fresh.presetIndex
-                    enabled = fresh.enabled
+                    refresh()
                     return@LaunchedEffect
                 }
             }
         }
     }
 
+    // Keep the automatic preset label in sync when the song changes.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1_500)
+            val fresh = EqualizerController.snapshot()
+            if (fresh.available && snapshot.available &&
+                (fresh.autoGenre != snapshot.autoGenre ||
+                    fresh.autoPresetName != snapshot.autoPresetName)
+            ) {
+                refresh()
+            }
+        }
+    }
+
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "اکولایزر",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "پریست آماده یا تنظیم دستی باندها",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+        if (showHeader) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.GraphicEq,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "اکولایزر",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "پریست آماده، پریست خودت یا تنظیم دستی باندها",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = {
+                        enabled = it
+                        EqualizerController.setEnabled(it)
+                    }
                 )
             }
-            Switch(
-                checked = enabled,
-                onCheckedChange = {
-                    enabled = it
-                    EqualizerController.setEnabled(it)
-                }
-            )
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = if (enabled) "اکولایزر روشن است" else "اکولایزر خاموش است",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Switch(
+                    checked = enabled,
+                    onCheckedChange = {
+                        enabled = it
+                        EqualizerController.setEnabled(it)
+                    }
+                )
+            }
         }
 
         if (!snapshot.available) {
@@ -128,19 +206,75 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             return@Column
         }
 
+        // ---- automatic preset based on the song's genre ----
+        Spacer(Modifier.height(14.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Filled.AutoAwesome,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "پریست خودکار بر اساس سبک آهنگ",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.Bold
+                )
+                val autoHint = when {
+                    !autoEnabled -> "خاموش است؛ پریست انتخابی خودت می‌ماند."
+                    snapshot.autoGenre.isNotBlank() && snapshot.autoPresetName != null ->
+                        "سبک «${snapshot.autoGenre}» ← پریست ${snapshot.autoPresetName}"
+                    snapshot.autoGenre.isNotBlank() -> "سبک «${snapshot.autoGenre}»"
+                    else -> "با عوض شدن آهنگ، پریست مناسب سبکش خودکار انتخاب می‌شود."
+                }
+                Text(
+                    text = autoHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = autoEnabled,
+                onCheckedChange = {
+                    autoEnabled = it
+                    EqualizerController.setAutoPresetEnabled(it)
+                    refresh()
+                }
+            )
+        }
+
+        // ---- ready-made presets ----
         if (snapshot.presetNames.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
+            Text(
+                text = "پریست‌های آماده",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(6.dp))
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 snapshot.presetNames.forEachIndexed { index, name ->
                     FilterChip(
-                        selected = presetIndex == index,
+                        selected = presetIndex == index && customActive < 0,
                         onClick = {
                             presetIndex = index
+                            customActive = -1
                             EqualizerController.setPreset(index)
-                            bands = EqualizerController.snapshot().bands
+                            refresh()
                         },
                         label = { Text(name) },
                         shape = RoundedCornerShape(12.dp),
@@ -153,13 +287,93 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        // ---- user-made presets ----
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = "تنظیم دستی",
+            text = "پریست‌های من",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.Bold
         )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "باندها را با سلیقهٔ خودت تنظیم کن و با یک اسم ذخیره کن؛ دفعهٔ بعد با یک لمس همان تنظیم اعمال می‌شود.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (snapshot.customPresets.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                snapshot.customPresets.forEachIndexed { index, name ->
+                    FilterChip(
+                        selected = customActive == index,
+                        onClick = {
+                            EqualizerController.applyCustomPreset(index)
+                            refresh()
+                        },
+                        label = { Text(name) },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "حذف پریست",
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable {
+                                        EqualizerController.deleteCustomPreset(index)
+                                        refresh()
+                                    }
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onTertiaryContainer
+                        )
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        FilledTonalButton(
+            onClick = { showSaveDialog = true },
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Add,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text("ذخیرهٔ تنظیم فعلی به‌عنوان پریست من")
+        }
+
+        // ---- manual bands ----
+        Spacer(Modifier.height(16.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "تنظیم دستی",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            val activeName = when {
+                customActive >= 0 -> snapshot.customPresets.getOrNull(customActive)
+                presetIndex in snapshot.presetNames.indices -> snapshot.presetNames.getOrNull(presetIndex)
+                else -> null
+            }
+            if (activeName != null) {
+                Text(
+                    text = "پریست: $activeName",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
         Spacer(Modifier.height(10.dp))
 
         Row(
@@ -180,11 +394,13 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                         }
                         EqualizerController.setBandLevel(band.index, level)
                         presetIndex = -1
+                        customActive = -1
                     }
                 )
             }
         }
 
+        // ---- quick knobs ----
         Spacer(Modifier.height(18.dp))
         Text(
             text = "تنظیم سریع",
@@ -218,6 +434,7 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                         }
                         EqualizerController.setBandLevel(bassBand.index, level)
                         presetIndex = -1
+                        customActive = -1
                     }
                 )
             }
@@ -233,11 +450,13 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                         }
                         EqualizerController.setBandLevel(trebleBand.index, level)
                         presetIndex = -1
+                        customActive = -1
                     }
                 )
             }
         }
 
+        // ---- extra effects ----
         Spacer(Modifier.height(18.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -255,11 +474,12 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
                     .clip(RoundedCornerShape(10.dp))
                     .clickable {
                         EqualizerController.resetAll()
-                        bands = EqualizerController.snapshot().bands
                         presetIndex = -1
+                        customActive = -1
                         bass = 0f
                         width = 0f
                         loudness = 0f
+                        refresh()
                     }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             )
@@ -270,6 +490,7 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             label = "بوست بیس",
             value = bass,
             max = 1000f,
+            enabled = snapshot.bassSupported,
             onChange = {
                 bass = it
                 EqualizerController.setBassStrength(it.toInt().toShort())
@@ -279,6 +500,7 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             label = "پهنای صدا",
             value = width,
             max = 1000f,
+            enabled = snapshot.virtualizerSupported,
             onChange = {
                 width = it
                 EqualizerController.setVirtualizerStrength(it.toInt().toShort())
@@ -288,6 +510,7 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             label = "بلندی صدا",
             value = loudness,
             max = 1000f,
+            enabled = snapshot.loudnessSupported,
             onChange = {
                 loudness = it
                 EqualizerController.setLoudnessGain(it.toInt())
@@ -299,6 +522,49 @@ fun EqualizerPanel(modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+
+    if (showSaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showSaveDialog = false },
+            title = { Text("ذخیرهٔ پریست من") },
+            text = {
+                Column {
+                    Text(
+                        text = "تنظیم فعلی باندها با این اسم ذخیره می‌شود و بعداً با یک لمس قابل استفاده است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = presetName,
+                        onValueChange = { presetName = it.take(24) },
+                        label = { Text("نام پریست") },
+                        placeholder = { Text("مثلاً بیس سنگین من") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (EqualizerController.saveCustomPreset(presetName)) {
+                            presetName = ""
+                            showSaveDialog = false
+                            refresh()
+                        }
+                    },
+                    enabled = presetName.isNotBlank()
+                ) {
+                    Text("ذخیره")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveDialog = false }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -306,6 +572,7 @@ private fun EffectSlider(
     label: String,
     value: Float,
     max: Float,
+    enabled: Boolean = true,
     onChange: (Float) -> Unit
 ) {
     Row(
@@ -317,12 +584,14 @@ private fun EffectSlider(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
             modifier = Modifier.width(92.dp)
         )
         Slider(
             value = value.coerceIn(0f, max),
             onValueChange = onChange,
+            enabled = enabled,
             valueRange = 0f..max,
             colors = SliderDefaults.colors(
                 thumbColor = MaterialTheme.colorScheme.primary,
@@ -332,7 +601,7 @@ private fun EffectSlider(
             modifier = Modifier.weight(1f)
         )
         Text(
-            text = "${(value / max * 100).toInt()}٪",
+            text = if (enabled) "${(value / max * 100).toInt()}٪" else "—",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.width(40.dp)

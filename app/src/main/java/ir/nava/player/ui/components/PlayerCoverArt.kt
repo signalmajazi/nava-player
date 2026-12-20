@@ -4,6 +4,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,10 +39,12 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import ir.nava.player.R
 import ir.nava.player.playback.AudioLevel
 import ir.nava.player.ui.theme.PlayerStyle
 import kotlin.math.cos
@@ -110,17 +113,19 @@ private fun ArtImage(
         modifier = modifier.background(placeholder),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Filled.MusicNote,
+        // Songs without a cover show the Nava Player logo.
+        Image(
+            painter = painterResource(R.drawable.nava_logo),
             contentDescription = null,
-            tint = placeholderTint,
-            modifier = Modifier.fillMaxSize(0.30f)
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
         if (!artworkUri.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(artworkUri)
                     .crossfade(true)
+                    .error(R.drawable.nava_logo)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

@@ -19,6 +19,7 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -65,12 +66,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import ir.nava.player.R
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.VideoItem
 import ir.nava.player.playback.PlayerUiState
@@ -98,17 +101,19 @@ fun AlbumArt(
             .background(artworkFallback),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = Icons.Filled.MusicNote,
+        // Songs without a cover show the Nava Player logo.
+        Image(
+            painter = painterResource(R.drawable.nava_logo),
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.35f),
-            modifier = Modifier.size(size * 0.4f)
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
         )
         if (!artworkUri.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(artworkUri)
                     .crossfade(true)
+                    .error(R.drawable.nava_logo)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

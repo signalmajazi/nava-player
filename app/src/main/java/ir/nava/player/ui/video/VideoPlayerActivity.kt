@@ -16,6 +16,7 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.media.AudioManager
+import android.media.MediaMetadataRetriever
 import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.os.Build
@@ -773,7 +774,53 @@ class VideoPlayerActivity : ComponentActivity() {
 
     /* ---------------- screenshot ---------------- */
 
+    /**
+     * Saves the frame at the current playback position. The clean frame is
+     * pulled straight from the video file (full resolution, no controls or
+     * black bars); only if that fails do we fall back to copying the screen.
+     */
     fun captureFrame() {
+        val uri = mediaUri
+        if (uri == Uri.EMPTY) return
+        val positionMs = if (::player.isInitialized) {
+            player.currentPosition.coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        Toast.makeText(this, "در حال گرفتن عکس…", Toast.LENGTH_SHORT).show()
+        workScope.launch {
+            val frame = withContext(Dispatchers.IO) { extractVideoFrame(uri, positionMs) }
+            if (frame != null) {
+                val saved = withContext(Dispatchers.IO) { saveBitmapToGallery(frame) }
+                Toast.makeText(
+                    this@VideoPlayerActivity,
+                    if (saved) "عکس در گالری ذخیره شد" else "ذخیرهٔ عکس ناموفق بود",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                captureWindowFrame()
+            }
+        }
+    }
+
+    /** Decodes the exact frame at [positionMs] out of the file itself. */
+    private fun extractVideoFrame(uri: Uri, positionMs: Long): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.getFrameAtTime(
+                positionMs * 1000L,
+                MediaMetadataRetriever.OPTION_CLOSEST
+            )
+        } catch (_: Throwable) {
+            null
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }
+
+    /** Last-resort fallback: copy what is on screen right now. */
+    private fun captureWindowFrame() {
         val view = window.decorView
         if (view.width <= 0 || view.height <= 0) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
@@ -783,16 +830,21 @@ class VideoPlayerActivity : ComponentActivity() {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
         PixelCopy.request(window, bitmap, { result ->
             if (result == PixelCopy.SUCCESS) {
-                saveBitmap(bitmap)
+                val ok = saveBitmapToGallery(bitmap)
+                Toast.makeText(
+                    this,
+                    if (ok) "عکس در گالری ذخیره شد" else "ذخیرهٔ عکس ناموفق بود",
+                    Toast.LENGTH_SHORT
+                ).show()
             } else {
                 Toast.makeText(this, "گرفتن عکس ناموفق بود", Toast.LENGTH_SHORT).show()
             }
         }, Handler(Looper.getMainLooper()))
     }
 
-    private fun saveBitmap(bitmap: Bitmap) {
+    private fun saveBitmapToGallery(bitmap: Bitmap): Boolean {
         val name = "nava_${System.currentTimeMillis()}.jpg"
-        runCatching {
+        return runCatching {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
@@ -803,7 +855,7 @@ class VideoPlayerActivity : ComponentActivity() {
             }
             val target = contentResolver.insert(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
-            ) ?: return@runCatching
+            ) ?: return@runCatching false
             contentResolver.openOutputStream(target)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.JPEG, 95, out)
             }
@@ -812,10 +864,8 @@ class VideoPlayerActivity : ComponentActivity() {
                 values.put(MediaStore.Images.Media.IS_PENDING, 0)
                 contentResolver.update(target, values, null, null)
             }
-            Toast.makeText(this, "عکس در گالری ذخیره شد", Toast.LENGTH_SHORT).show()
-        }.onFailure {
-            Toast.makeText(this, "ذخیرهٔ عکس ناموفق بود", Toast.LENGTH_SHORT).show()
-        }
+            true
+        }.getOrDefault(false)
     }
 
     /* ---------------- window / lifecycle ---------------- */
