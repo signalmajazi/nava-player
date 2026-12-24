@@ -5,7 +5,7 @@
 - نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.22.0 / versionCode 45).
 - نام نمایشی از ۲٫۱۸٫۰: «آوا پلیر / AVA Player»؛ آیکون‌ها از `tools/make-icons.py <source.png>` ساخته می‌شوند (لایه‌های تطبیقی، گرد، تک‌رنگ و آیکون ۵۱۲ فروشگاه).
 - امضا با کلید ثابت در `signing/nava-release.p12` و `keystore.properties` تا نسخه‌ها روی هم نصب شوند.
-- Release با تگ `latest` و تنها فایل `ava.apk`؛ لینک مستقیم:
+- Release با تگ `latest` و فقط `ava.apk` (دارایی‌های با نام دیگر مثل `nava-player.apk` خودکار از Release حذف می‌شوند)؛ لینک مستقیم:
   https://github.com/signalmajazi/nava-player/releases/download/latest/ava.apk
 - APK در فضای پروژه/سرور ذخیره نمی‌شود؛ فقط لینک دانلود داده می‌شود.
 - ورک‌فلو آرتیفکت‌ها و اجراهای قدیمی را پاک می‌کند تا فقط آخرین بیلد بماند.

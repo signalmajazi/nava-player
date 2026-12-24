@@ -89,6 +89,14 @@ jobs:
           REPO: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
         run: |
+          # Remove any asset in the "latest" release that is not ava.apk
+          gh api "repos/$REPO/releases/tags/latest" \
+            --jq '.assets[] | select(.name != "ava.apk") | .id' \
+            | while read -r aid; do
+                [ -n "$aid" ] || continue
+                echo "Deleting old release asset $aid"
+                gh api -X DELETE "repos/$REPO/releases/assets/$aid" || true
+              done
           gh api --paginate "repos/$REPO/actions/artifacts?per_page=100" \
             --jq ".artifacts[] | select(.workflow_run.id != $RUN_ID) | .id" \
             | while read -r id; do
