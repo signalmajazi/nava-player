@@ -244,10 +244,10 @@ internal fun VideoPlayerMoreSheet(
                 }
             }
 
-            // ---------- repeat + next video ----------
+            // ---------- repeat + autoplay ----------
             MoreSection(
                 icon = Icons.Filled.Repeat,
-                title = "تکرار و ویدیوی بعدی",
+                title = "تکرار و پخش خودکار",
                 summary = queueSummary,
                 expanded = openSection == "queue",
                 onToggle = { toggle("queue") }
@@ -268,21 +268,6 @@ internal fun VideoPlayerMoreSheet(
                         selected = autoNext,
                         onClick = { onAutoNext(!autoNext) }
                     )
-                }
-                if (queueSize > 1) {
-                    Spacer(Modifier.height(8.dp))
-                    ChipFlow {
-                        MoreChip(
-                            label = "ویدیوی قبلی",
-                            selected = false,
-                            onClick = onPrevious
-                        )
-                        MoreChip(
-                            label = "ویدیوی بعدی",
-                            selected = false,
-                            onClick = onNext
-                        )
-                    }
                 }
             }
 
