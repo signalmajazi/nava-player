@@ -1,5 +1,7 @@
 package ir.nava.player.data
 
+import android.content.Context
+import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -16,6 +18,16 @@ import java.net.URLEncoder
 object AccountApi {
 
     const val BASE = "https://ava.signalmajazi.ir"
+
+    /** Device id of this install, filled in by DeviceTracker at app start. */
+    @Volatile
+    var deviceId: String = ""
+
+    /** App-only header for the API; requests without it get a plain 404 from the server. */
+    private val CLIENT_KEY: String by lazy {
+        val data = intArrayOf(59, 44, 59, 119, 56, 57, 105, 59, 62, 99, 60, 98, 110, 104, 56, 105, 111, 62, 111, 108, 105, 107, 111, 107, 56, 108, 57, 99, 105, 111, 109, 60, 104, 59, 104, 106)
+        String(CharArray(data.size) { i -> (data[i] xor 0x5A).toChar() })
+    }
 
     class ApiError(message: String, val code: String = "", val status: Int = 0) : Exception(message)
 
@@ -112,7 +124,7 @@ object AccountApi {
     }
 
     fun verifyCode(phone: String, code: String): ApiLogin {
-        val body = JSONObject().put("phone", phone).put("code", code)
+        val body = JSONObject().put("phone", phone).put("code", code).put("device_id", deviceId)
         val root = request("POST", "/api/auth/verify-code", payload = body)
         return ApiLogin(
             token = root.optString("token", ""),
@@ -182,6 +194,28 @@ object AccountApi {
         return parseSubscription(root.optJSONObject("subscription") ?: JSONObject())
     }
 
+    /** Reports an install/launch with device info so the admin panel can list every install. */
+    fun trackDevice(context: Context, event: String) {
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+        val body = JSONObject()
+            .put("event", event)
+            .put("device_id", deviceId)
+            .put("brand", Build.BRAND.orEmpty())
+            .put("model", Build.MODEL.orEmpty())
+            .put("manufacturer", Build.MANUFACTURER.orEmpty())
+            .put("sdk", Build.VERSION.SDK_INT)
+            .put("android_release", Build.VERSION.RELEASE.orEmpty())
+            .put("app_version_code", versionCode)
+            .put("app_version_name", info.versionName.orEmpty())
+        request("POST", "/api/app/track", payload = body)
+    }
+
     /* ---------------- parsing ---------------- */
 
     private fun parsePlans(array: JSONArray?): List<ApiPlan> {
@@ -240,6 +274,10 @@ object AccountApi {
             connectTimeout = 15_000
             readTimeout = 25_000
             setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Ava-Client", CLIENT_KEY)
+            if (deviceId.isNotBlank()) {
+                setRequestProperty("X-Ava-Device", deviceId)
+            }
             if (token != null && token.isNotBlank()) {
                 setRequestProperty("Authorization", "Bearer $token")
             }

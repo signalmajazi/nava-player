@@ -79,3 +79,64 @@ CREATE TABLE IF NOT EXISTS redeem_codes (
   PRIMARY KEY (id),
   UNIQUE KEY uniq_code (code)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS devices (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  device_id VARCHAR(64) NOT NULL,
+  brand VARCHAR(64) NOT NULL DEFAULT '',
+  model VARCHAR(96) NOT NULL DEFAULT '',
+  manufacturer VARCHAR(64) NOT NULL DEFAULT '',
+  sdk TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  android_release VARCHAR(24) NOT NULL DEFAULT '',
+  app_version_code INT UNSIGNED NOT NULL DEFAULT 0,
+  app_version_name VARCHAR(32) NOT NULL DEFAULT '',
+  user_id INT UNSIGNED NULL,
+  launches INT UNSIGNED NOT NULL DEFAULT 0,
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  first_seen_at DATETIME NOT NULL,
+  last_seen_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_device (device_id),
+  KEY idx_user (user_id),
+  KEY idx_last_seen (last_seen_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS stats_daily (
+  day DATE NOT NULL,
+  metric VARCHAR(32) NOT NULL,
+  count INT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, metric)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sms_log (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  phone VARCHAR(20) NOT NULL DEFAULT '',
+  purpose VARCHAR(24) NOT NULL DEFAULT '',
+  pattern_code VARCHAR(80) NOT NULL DEFAULT '',
+  status VARCHAR(12) NOT NULL DEFAULT '',
+  http_code SMALLINT NOT NULL DEFAULT 0,
+  detail VARCHAR(255) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_time (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS admin_login_log (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  username VARCHAR(64) NOT NULL DEFAULT '',
+  ip VARCHAR(64) NOT NULL DEFAULT '',
+  user_agent VARCHAR(255) NOT NULL DEFAULT '',
+  success TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_time (created_at),
+  KEY idx_ip_time (ip, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS api_rate (
+  rkey VARCHAR(80) NOT NULL,
+  hits INT UNSIGNED NOT NULL DEFAULT 0,
+  expires_at DATETIME NOT NULL,
+  PRIMARY KEY (rkey),
+  KEY idx_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

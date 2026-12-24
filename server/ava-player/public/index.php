@@ -3,46 +3,28 @@
 declare(strict_types=1);
 
 require __DIR__ . '/../config.php';
+require __DIR__ . '/../common.php';
 
 header('Content-Type: application/json; charset=utf-8');
-header('Access-Control-Allow-Origin: *');
-header('Access-Control-Allow-Headers: Content-Type, Authorization');
-header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'OPTIONS') {
-    http_response_code(204);
+header('X-Content-Type-Options: nosniff');
+header('Cache-Control: no-store, max-age=0');
+header('Referrer-Policy: no-referrer');
+
+function json_404(): never {
+    http_response_code(404);
+    header('Content-Type: application/json; charset=utf-8');
+    echo json_encode(['ok' => false, 'error' => 'not_found']);
     exit;
 }
 
-function db(): PDO {
-    static $pdo = null;
-    if ($pdo === null) {
-        $pdo = new PDO('mysql:host=localhost;dbname=' . DB_NAME . ';charset=utf8mb4', DB_USER, DB_PASS, [
-            PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
-            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
-        ]);
-    }
-    return $pdo;
+/* Only the Android app knows the client key header (also enforced in nginx).
+   Everyone else just sees a plain 404, so the API surface stays hidden. */
+function client_key_ok(): bool {
+    if (!defined('AVA_CLIENT_KEY') || AVA_CLIENT_KEY === '') return false;
+    $got = $_SERVER['HTTP_X_AVA_CLIENT'] ?? '';
+    return is_string($got) && $got !== '' && hash_equals(AVA_CLIENT_KEY, trim($got));
 }
-
-function settings(bool $fresh = false): array {
-    static $out = null;
-    if ($out === null || $fresh) {
-        $out = [];
-        foreach (db()->query('SELECT name, value FROM settings') as $row) {
-            $out[$row['name']] = $row['value'];
-        }
-    }
-    return $out;
-}
-
-function setting(string $key, string $default = ''): string {
-    $s = settings();
-    return isset($s[$key]) && $s[$key] !== '' ? (string)$s[$key] : $default;
-}
-
-function flag(string $key): bool {
-    return setting($key) === '1';
-}
+if (!client_key_ok()) json_404();
 
 function respond(array $data, int $status = 200): never {
     http_response_code($status);
@@ -63,25 +45,41 @@ function body(): array {
     return $_POST;
 }
 
-function to_english_digits(string $s): string {
-    return strtr($s, [
-        '۰' => '0', '۱' => '1', '۲' => '2', '۳' => '3', '۴' => '4',
-        '۵' => '5', '۶' => '6', '۷' => '7', '۸' => '8', '۹' => '9',
-        '٠' => '0', '١' => '1', '٢' => '2', '٣' => '3', '٤' => '4',
-        '٥' => '5', '٦' => '6', '٧' => '7', '٨' => '8', '٩' => '9',
-    ]);
+function client_ip(): string {
+    $xff = $_SERVER['HTTP_X_FORWARDED_FOR'] ?? '';
+    if (is_string($xff) && $xff !== '') {
+        $first = trim(explode(',', $xff)[0]);
+        if (filter_var($first, FILTER_VALIDATE_IP)) return $first;
+    }
+    $real = $_SERVER['HTTP_X_REAL_IP'] ?? '';
+    if (is_string($real) && filter_var(trim($real), FILTER_VALIDATE_IP)) return trim($real);
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return filter_var($ip, FILTER_VALIDATE_IP) ? $ip : '0.0.0.0';
 }
 
-function normalize_phone(string $raw): ?string {
-    $digits = preg_replace('/[^0-9]/', '', to_english_digits($raw)) ?? '';
-    if (str_starts_with($digits, '0098')) {
-        $digits = '0' . substr($digits, 4);
-    } elseif (str_starts_with($digits, '98') && strlen($digits) === 12) {
-        $digits = '0' . substr($digits, 2);
-    } elseif (str_starts_with($digits, '9') && strlen($digits) === 10) {
-        $digits = '0' . $digits;
+/** Simple DB-backed sliding window rate limit (per bucket + client IP). */
+function rate_limit(string $bucket, int $max, int $seconds): void {
+    try {
+        $pdo = db();
+        $key = substr(hash('sha256', $bucket . '|' . client_ip()), 0, 48);
+        $stmt = $pdo->prepare('SELECT hits, (expires_at > NOW()) AS valid FROM api_rate WHERE rkey = ?');
+        $stmt->execute([$key]);
+        $row = $stmt->fetch();
+        if (!$row || !(int)$row['valid']) {
+            $sec = (int)$seconds;
+            $pdo->prepare(
+                'INSERT INTO api_rate (rkey, hits, expires_at) VALUES (?, 1, DATE_ADD(NOW(), INTERVAL ' . $sec . ' SECOND))
+                 ON DUPLICATE KEY UPDATE hits = 1, expires_at = DATE_ADD(NOW(), INTERVAL ' . $sec . ' SECOND)'
+            )->execute([$key]);
+            return;
+        }
+        if ((int)$row['hits'] >= $max) {
+            fail('too_many', 'تعداد درخواست‌ها زیاد بود؛ کمی بعد دوباره تلاش کن.', 429);
+        }
+        $pdo->prepare('UPDATE api_rate SET hits = hits + 1 WHERE rkey = ?')->execute([$key]);
+    } catch (Throwable $e) {
+        error_log('ava rate: ' . $e->getMessage());
     }
-    return preg_match('/^09\d{9}$/', $digits) ? $digits : null;
 }
 
 function format_price(int $price): string {
@@ -134,58 +132,6 @@ function plan_by_id(string $id): ?array {
         if ($plan['id'] === $id) return $plan;
     }
     return null;
-}
-
-/* ---------------- SMS (ippanel) ---------------- */
-
-function send_pattern_sms(string $phone, string $pattern, array $variable): bool {
-    $key = trim(setting('sms_api_key'));
-    $sender = trim(setting('sms_sender'));
-    if ($key === '' || $pattern === '') return false;
-    $payload = json_encode([
-        'code' => $pattern,
-        'sender' => $sender,
-        'recipient' => ['+98' . substr($phone, 1)],
-        'variable' => $variable,
-    ], JSON_UNESCAPED_UNICODE);
-    $url = 'https://api2.ippanel.com/api/v1/sms/pattern/normal/send';
-    if (function_exists('curl_init')) {
-        $ch = curl_init($url);
-        curl_setopt_array($ch, [
-            CURLOPT_POST => true,
-            CURLOPT_POSTFIELDS => $payload,
-            CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'apikey: ' . $key],
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_CONNECTTIMEOUT => 8,
-            CURLOPT_TIMEOUT => 12,
-        ]);
-        $result = curl_exec($ch);
-        $status = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        curl_close($ch);
-        if ($result === false) error_log('ava sms: ' . curl_error($ch));
-        return $status >= 200 && $status < 300;
-    }
-    $ctx = stream_context_create([
-        'http' => [
-            'method' => 'POST',
-            'header' => "Content-Type: application/json\r\napikey: " . $key . "\r\n",
-            'content' => $payload,
-            'timeout' => 12,
-            'ignore_errors' => true,
-        ],
-    ]);
-    $result = @file_get_contents($url, false, $ctx);
-    if ($result === false) return false;
-    $status = 0;
-    if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
-        $status = (int)$m[1];
-    }
-    return $status >= 200 && $status < 300;
-}
-
-function send_otp_sms(string $phone, string $code): bool {
-    $pattern = trim(setting('sms_otp_pattern'));
-    return send_pattern_sms($phone, $pattern, ['code' => $code]);
 }
 
 /* ---------------- auth ---------------- */
@@ -298,10 +244,31 @@ function emit_session(int $userId): array {
     return ['token' => $token];
 }
 
+/* ---------------- devices / installs ---------------- */
+
+function clean_device_id(string $raw): string {
+    $id = preg_replace('/[^a-zA-Z0-9_-]/', '', $raw) ?? '';
+    return strlen($id) >= 8 && strlen($id) <= 64 ? $id : '';
+}
+
+function link_device_user(string $deviceId, int $userId): void {
+    if ($deviceId === '') return;
+    try {
+        db()->prepare('UPDATE devices SET user_id = ? WHERE device_id = ?')->execute([$userId, $deviceId]);
+    } catch (Throwable $e) {
+        error_log('ava device link: ' . $e->getMessage());
+    }
+}
+
+function clean_text_field(array $in, string $key, int $max): string {
+    $v = trim((string)($in[$key] ?? ''));
+    $v = preg_replace('/[\x00-\x1F\x7F]/u', '', $v) ?? '';
+    return mb_substr($v, 0, $max);
+}
+
 /* ---------------- purchase verification (store flavors) ---------------- */
 
 function verify_signed_payload(string $token, string $publicKeyPem): ?array {
-    // Bazaar / Myket purchase tokens are "<base64 payload>.<base64 signature>".
     $parts = explode('.', trim($token));
     if (count($parts) < 2) return null;
     $payloadB64 = $parts[0];
@@ -325,20 +292,20 @@ function verify_signed_payload(string $token, string $publicKeyPem): ?array {
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
-if ($path === '/' && $method === 'GET') {
-    header('Content-Type: text/html; charset=utf-8');
-    echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
-        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        . '<title>آوا پلیر · AVA API</title>'
-        . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
-        . 'font-family:Tahoma,sans-serif;background:#0b0d12;color:#e8eaf0;text-align:center}'
-        . 'main{max-width:420px;padding:28px}a{color:#6c9cff}</style></head><body><main>'
-        . '<h1>آوا پلیر</h1><p>سرویس API فعال است.</p>'
-        . '<p><a href="/api/health">/api/health</a></p></main></body></html>';
+if ($method === 'OPTIONS') {
+    http_response_code(204);
     exit;
 }
 
+// Global soft limit per client IP; heavier limits are applied per endpoint below.
+rate_limit('api_global', 400, 600);
+if (random_int(1, 80) === 1) {
+    try { db()->exec('DELETE FROM api_rate WHERE expires_at < DATE_SUB(NOW(), INTERVAL 1 DAY)'); } catch (Throwable $e) {}
+}
+
 if ($path === '/api/config' && $method === 'GET') {
+    rate_limit('config', 90, 600);
+    stat_bump('config_request');
     $s = settings();
     $on = fn(string $k): bool => ($s[$k] ?? '0') === '1';
     respond([
@@ -351,19 +318,11 @@ if ($path === '/api/config' && $method === 'GET') {
         ],
         'billing' => [
             'active_store' => $s['active_store'] ?? 'none',
-            'myket' => [
-                'enabled' => $on('myket_enabled'),
-                'product_id' => $s['myket_product_id'] ?? 'avapro',
-                'public_key' => $s['myket_public_key'] ?? '',
-            ],
-            'bazaar' => [
-                'enabled' => $on('bazaar_enabled'),
-                'public_key' => $s['bazaar_public_key'] ?? '',
-                'products' => bazaar_products() ?: new stdClass(),
-            ],
+            'myket' => ['enabled' => $on('myket_enabled')],
+            'bazaar' => ['enabled' => $on('bazaar_enabled')],
         ],
         'account' => [
-            'sms_enabled' => $on('sms_enabled'),
+            'sms_enabled' => sms_enabled(),
             'login_enabled' => true,
         ],
         'plans' => plans(),
@@ -379,16 +338,61 @@ if ($path === '/api/health') {
 }
 
 if ($path === '/api/plans' && $method === 'GET') {
+    rate_limit('plans', 90, 600);
     respond(['ok' => true, 'plans' => plans()]);
 }
 
+if ($path === '/api/app/track' && $method === 'POST') {
+    rate_limit('track', 150, 600);
+    $in = body();
+    $deviceId = clean_device_id((string)($in['device_id'] ?? ''));
+    if ($deviceId === '') respond(['ok' => true]);
+    $event = (string)($in['event'] ?? 'launch');
+    if (!in_array($event, ['install', 'launch', 'heartbeat'], true)) $event = 'launch';
+    $brand = clean_text_field($in, 'brand', 60);
+    $model = clean_text_field($in, 'model', 90);
+    $manufacturer = clean_text_field($in, 'manufacturer', 60);
+    $release = clean_text_field($in, 'android_release', 20);
+    $sdk = max(0, min(99, (int)($in['sdk'] ?? 0)));
+    $verCode = max(0, min(999999, (int)($in['app_version_code'] ?? 0)));
+    $verName = clean_text_field($in, 'app_version_name', 30);
+    $ip = client_ip();
+    $user = current_user();
+    $userId = $user ? (int)$user['id'] : null;
+
+    $pdo = db();
+    $stmt = $pdo->prepare('SELECT id, launches FROM devices WHERE device_id = ? LIMIT 1');
+    $stmt->execute([$deviceId]);
+    $row = $stmt->fetch();
+    if ($row) {
+        $launches = (int)$row['launches'] + ($event === 'launch' || $event === 'install' ? 1 : 0);
+        $pdo->prepare(
+            'UPDATE devices SET brand = ?, model = ?, manufacturer = ?, sdk = ?, android_release = ?,
+                    app_version_code = ?, app_version_name = ?, launches = ?, ip = ?, last_seen_at = NOW(),
+                    user_id = COALESCE(?, user_id)
+             WHERE id = ?'
+        )->execute([$brand, $model, $manufacturer, $sdk, $release, $verCode, $verName, $launches, $ip, $userId, $row['id']]);
+    } else {
+        $pdo->prepare(
+            'INSERT INTO devices (device_id, brand, model, manufacturer, sdk, android_release,
+                    app_version_code, app_version_name, user_id, launches, ip, first_seen_at, last_seen_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())'
+        )->execute([$deviceId, $brand, $model, $manufacturer, $sdk, $release, $verCode, $verName, $userId,
+            ($event === 'launch' || $event === 'install') ? 1 : 0, $ip]);
+        stat_bump('install');
+    }
+    if ($event === 'launch' || $event === 'install') stat_bump('app_open');
+    respond(['ok' => true]);
+}
+
 if ($path === '/api/auth/request-code' && $method === 'POST') {
+    rate_limit('otp_req', 30, 600);
     $in = body();
     $phone = normalize_phone((string)($in['phone'] ?? ''));
     if ($phone === null) fail('invalid_phone', 'شمارهٔ موبایل درست وارد کن (مثل ۰۹۱۲۳۴۵۶۷۸۹).');
 
     $pdo = db();
-    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    $ip = client_ip();
     $stmt = $pdo->prepare('SELECT COUNT(*) FROM otp_codes WHERE phone = ? AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)');
     $stmt->execute([$phone]);
     if ((int)$stmt->fetchColumn() >= 5) {
@@ -401,8 +405,7 @@ if ($path === '/api/auth/request-code' && $method === 'POST') {
     }
 
     $testCode = trim(setting('otp_test_code'));
-    $useSms = flag('sms_enabled') && trim(setting('sms_api_key')) !== '' &&
-        trim(setting('sms_otp_pattern')) !== '';
+    $useSms = sms_enabled();
     if (!$useSms && $testCode === '') {
         fail('sms_disabled', 'ورود پیامکی هنوز فعال نشده است؛ کمی بعد دوباره سر بزن.', 503);
     }
@@ -420,10 +423,12 @@ if ($path === '/api/auth/request-code' && $method === 'POST') {
          VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 120 SECOND), 0, NOW(), ?)'
     );
     $stmt->execute([$phone, hash('sha256', $code), $ip]);
+    stat_bump('otp_request');
     respond(['ok' => true, 'expires_in' => 120, 'message' => 'کد تأیید پیامک شد.']);
 }
 
 if ($path === '/api/auth/verify-code' && $method === 'POST') {
+    rate_limit('otp_verify', 40, 600);
     $in = body();
     $phone = normalize_phone((string)($in['phone'] ?? ''));
     $code = preg_replace('/[^0-9]/', '', to_english_digits((string)($in['code'] ?? ''))) ?? '';
@@ -461,7 +466,10 @@ if ($path === '/api/auth/verify-code' && $method === 'POST') {
     } else {
         $pdo->prepare('UPDATE users SET last_login_at = NOW() WHERE id = ?')->execute([$user['id']]);
     }
+    $deviceId = clean_device_id((string)($in['device_id'] ?? ''));
+    link_device_user($deviceId, (int)$user['id']);
     $session = emit_session((int)$user['id']);
+    stat_bump('login');
     respond([
         'ok' => true,
         'token' => $session['token'],
@@ -480,6 +488,8 @@ if ($path === '/api/auth/logout' && $method === 'POST') {
 
 if ($path === '/api/me' && $method === 'GET') {
     $user = require_user();
+    $deviceId = clean_device_id((string)($_SERVER['HTTP_X_AVA_DEVICE'] ?? ''));
+    if ($deviceId !== '') link_device_user($deviceId, (int)$user['id']);
     respond([
         'ok' => true,
         'user' => user_public($user),
@@ -505,6 +515,7 @@ if ($path === '/api/me/delete' && $method === 'POST') {
     foreach (['sessions', 'subscriptions', 'purchases'] as $table) {
         $pdo->prepare("DELETE FROM $table WHERE user_id = ?")->execute([$id]);
     }
+    $pdo->prepare('UPDATE devices SET user_id = NULL WHERE user_id = ?')->execute([$id]);
     $pdo->prepare('DELETE FROM users WHERE id = ?')->execute([$id]);
     respond(['ok' => true]);
 }
@@ -532,6 +543,7 @@ if ($path === '/api/subscription/history' && $method === 'GET') {
 }
 
 if ($path === '/api/subscription/redeem' && $method === 'POST') {
+    rate_limit('redeem', 20, 600);
     $user = require_user();
     $in = body();
     $code = strtoupper(trim((string)($in['code'] ?? '')));
@@ -569,6 +581,7 @@ if ($path === '/api/subscription/redeem' && $method === 'POST') {
 }
 
 if ($path === '/api/subscription/verify' && $method === 'POST') {
+    rate_limit('verify', 30, 600);
     $user = require_user();
     $in = body();
     $store = strtolower(trim((string)($in['store'] ?? '')));
@@ -613,8 +626,8 @@ if ($path === '/api/subscription/verify' && $method === 'POST') {
          VALUES (?, ?, ?, ?, ?, ?, "verified", NOW(), NOW())'
     )->execute([$user['id'], $store, $signedProduct, $ref, $matched['id'], $matched['price']]);
     $state = grant_subscription((int)$user['id'], $matched['id'], (int)$matched['days'], $store, $ref);
+    stat_bump('purchase');
     respond(['ok' => true, 'subscription' => $state]);
 }
 
-http_response_code(404);
-echo json_encode(['ok' => false, 'error' => 'not_found']);
+json_404();
