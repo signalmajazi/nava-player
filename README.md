@@ -1,4 +1,4 @@
-# نوا پلیر · Nava Player
+# آوا پلیر · AVA Player
 
 پلیر بومی اندروید برای آهنگ و فیلم — نوشته‌شده با **Kotlin + Jetpack Compose + Media3 (ExoPlayer)**. بدون WebView، بدون تبلیغ، و بدون ارسال هیچ فایلی به بیرون.
 
