@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.nava.player.BuildConfig
+import ir.nava.player.data.AccountStore
 import ir.nava.player.data.LibraryStore
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
@@ -54,6 +56,7 @@ import ir.nava.player.ui.theme.PlayerStyle
 @Composable
 fun SettingsScreen(
     library: LibraryViewModel,
+    onOpenAccount: () -> Unit = {},
     onOpenEditor: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenAudio: () -> Unit = {},
@@ -73,6 +76,24 @@ fun SettingsScreen(
     val lock = remember { AppLock(context) }
     val lockEnabled = lock.isEnabled
     val biometric = lock.biometricEnabled
+
+    val accountStore = remember { AccountStore(context) }
+    val accountRevision = AccountStore.revision
+    val accountSubtitle = remember(accountRevision) {
+        when {
+            !accountStore.loggedIn -> "ورود با شماره موبایل، اشتراک و کد فعال‌سازی"
+            accountStore.subActive ->
+                "اشتراک فعال · ${accountStore.subDaysLeft.coerceAtLeast(0)} روز مانده"
+            else -> "وارد شده با ${accountStore.phone} · اشتراک فعالی ندارد"
+        }
+    }
+    val accountTrailing = remember(accountRevision) {
+        when {
+            !accountStore.loggedIn -> "ورود"
+            accountStore.subActive -> "فعال"
+            else -> "بدون اشتراک"
+        }
+    }
 
     val themeLabel = when (themeMode) {
         LibraryStore.THEME_DARK -> "تیره"
@@ -150,6 +171,19 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        // «من و اشتراک» sits above every other menu entry so the account
+        // and subscription are always one tap away.
+        SettingsGroup(title = "من و اشتراک") {
+            SettingsNavRow(
+                icon = Icons.Filled.AccountCircle,
+                title = "حساب و اشتراک من",
+                subtitle = accountSubtitle,
+                trailingText = accountTrailing,
+                onClick = onOpenAccount
+            )
         }
 
         Spacer(Modifier.height(16.dp))

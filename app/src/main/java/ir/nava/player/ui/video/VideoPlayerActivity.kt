@@ -2216,16 +2216,6 @@ private fun VideoPlayerScreen(
                 onAutoNext(value)
                 showFeedback(if (value) "ویدیوی بعدی خودکار پخش می‌شود" else "پخش خودکار خاموش شد")
             },
-            hasNext = hasNext,
-            hasPrevious = hasPrevious,
-            onNext = {
-                showMore = false
-                onNext()
-            },
-            onPrevious = {
-                showMore = false
-                onPrevious()
-            },
             queueIndex = queueIndex,
             queueSize = queueSize,
             skipMs = skipMs,

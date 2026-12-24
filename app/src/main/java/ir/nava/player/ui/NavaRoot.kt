@@ -77,6 +77,7 @@ import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
 import ir.nava.player.ui.screens.settings.AboutSettingsScreen
+import ir.nava.player.ui.screens.settings.AccountSettingsScreen
 import ir.nava.player.ui.screens.settings.AiSettingsScreen
 import ir.nava.player.ui.screens.settings.AppearanceSettingsScreen
 import ir.nava.player.ui.screens.settings.AudioSettingsScreen
@@ -192,6 +193,7 @@ fun NavaRoot(
     // own header, so the tab bar and mini player step aside there.
     val showChrome = route != "editor" &&
         route != "player" &&
+        route != "account" &&
         route != "styles" &&
         route != "privacy" &&
         !route.startsWith("settings/")
@@ -201,6 +203,7 @@ fun NavaRoot(
         topBar = {
             if (showChrome) {
                 NavaTopBar(
+                    onAccount = { navController.navigate("account") { launchSingleTop = true } },
                     onPlayAll = {
                         val all = library.tracks.value
                         if (all.isNotEmpty()) {
@@ -329,6 +332,7 @@ fun NavaRoot(
             composable("settings") {
                 SettingsScreen(
                     library = library,
+                    onOpenAccount = { navController.navigate("account") },
                     onOpenAppearance = { navController.navigate("settings/appearance") },
                     onOpenEditor = { navController.navigate("editor") },
                     onOpenAudio = { navController.navigate("settings/audio") },
@@ -338,6 +342,10 @@ fun NavaRoot(
                     onOpenAbout = { navController.navigate("settings/about") },
                     onOpenAi = { navController.navigate("settings/ai") }
                 )
+            }
+
+            composable("account") {
+                AccountSettingsScreen(onBack = { navController.popBackStack() })
             }
 
             composable("settings/appearance") {

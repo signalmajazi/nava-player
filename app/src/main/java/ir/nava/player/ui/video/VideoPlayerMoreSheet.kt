@@ -39,8 +39,6 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.ScreenShare
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -86,10 +84,6 @@ internal fun VideoPlayerMoreSheet(
     onRepeatOne: (Boolean) -> Unit,
     autoNext: Boolean,
     onAutoNext: (Boolean) -> Unit,
-    hasNext: Boolean,
-    hasPrevious: Boolean,
-    onNext: () -> Unit,
-    onPrevious: () -> Unit,
     queueIndex: Int,
     queueSize: Int,
     skipMs: Int,
@@ -155,9 +149,11 @@ internal fun VideoPlayerMoreSheet(
     }.joinToString(" · ").ifBlank { "اندازهٔ اصلی" }
     val toolsSummary = buildList {
         add("عکس از فریم")
+        add("اطلاعات ویدیو")
+        add("تصویر در تصویر")
         add("ویرایش ویدیو")
         if (castActiveName != null) add("ارسال به تلویزیون (فعال)") else add("ارسال به تلویزیون")
-        add("و بیشتر")
+        add("و ۴ ابزار دیگر")
     }.joinToString("، ")
 
     ModalBottomSheet(
@@ -416,12 +412,6 @@ internal fun VideoPlayerMoreSheet(
                 onToggle = { toggle("tools") }
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    if (hasNext) {
-                        MoreToolRow("ویدیوی بعدی", Icons.Filled.SkipNext, onNext)
-                    }
-                    if (hasPrevious) {
-                        MoreToolRow("ویدیوی قبلی", Icons.Filled.SkipPrevious, onPrevious)
-                    }
                     MoreToolRow("عکس از فریم", Icons.Filled.CameraAlt, onCapture)
                     MoreToolRow("اطلاعات ویدیو", Icons.Filled.Info, onInfo)
                     MoreToolRow("تصویر در تصویر", Icons.Filled.PictureInPictureAlt, onPip)

@@ -85,8 +85,10 @@ object VideoEditor {
 
         return withContext(Dispatchers.Main) {
             var progressJob: Job? = null
+            var running: Transformer? = null
+            var finished = false
             try {
-                suspendCancellableCoroutine { continuation ->
+                suspendCancellableCoroutine<Result<Unit>> { continuation ->
                     val encoderFactory = DefaultEncoderFactory.Builder(context.applicationContext)
                         .apply {
                             if (!config.audioOnly && config.quality.bitrate > 0) {
@@ -125,6 +127,7 @@ object VideoEditor {
                                 composition: Composition,
                                 exportResult: ExportResult
                             ) {
+                                finished = true
                                 if (continuation.isActive) continuation.resume(Result.success(Unit))
                             }
 
@@ -133,6 +136,7 @@ object VideoEditor {
                                 exportResult: ExportResult,
                                 exportException: ExportException
                             ) {
+                                finished = true
                                 if (continuation.isActive) {
                                     continuation.resume(
                                         Result.failure(
@@ -146,10 +150,12 @@ object VideoEditor {
                             }
                         })
                         .build()
+                    running = transformer
 
                     val composition = try {
                         buildComposition(source, config)
                     } catch (error: Exception) {
+                        finished = true
                         if (continuation.isActive) {
                             continuation.resume(
                                 Result.failure(
@@ -174,7 +180,26 @@ object VideoEditor {
                         }
                     }
 
-                    transformer.start(composition, output.absolutePath)
+                    try {
+                        transformer.start(composition, output.absolutePath)
+                    } catch (error: Throwable) {
+                        // Transformer rejects some projects in start() (unsupported
+                        // effects, busy codec). Report it as a normal failure.
+                        finished = true
+                        progressJob?.cancel()
+                        if (continuation.isActive) {
+                            continuation.resume(
+                                Result.failure(
+                                    VideoEditException(
+                                        error.message?.takeIf { it.isNotBlank() }
+                                            ?: "شروع ویرایش ممکن نشد؛ با تنظیمات ساده‌تر امتحان کن.",
+                                        error
+                                    )
+                                )
+                            )
+                        }
+                        return@suspendCancellableCoroutine
+                    }
 
                     continuation.invokeOnCancellation {
                         runCatching { transformer.cancel() }
@@ -183,6 +208,10 @@ object VideoEditor {
                 }
             } finally {
                 progressJob?.cancel()
+                // A successful or failed export releases its codecs itself; only a
+                // cancelled one (or one that never reported back) is stopped here
+                // so the encoder does not stay locked for the next export.
+                if (!finished) runCatching { running?.cancel() }
             }
         }
     }

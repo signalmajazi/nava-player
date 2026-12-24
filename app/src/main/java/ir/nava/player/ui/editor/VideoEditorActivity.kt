@@ -6,6 +6,7 @@ import android.graphics.Color as AndroidColor
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.media.MediaMetadataRetriever
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
@@ -183,6 +184,8 @@ class VideoEditorActivity : ComponentActivity() {
     private val status = mutableStateOf<String?>(null)
     private val doneUri = mutableStateOf<Uri?>(null)
     private val doneIsAudio = mutableStateOf(false)
+    /** Duration read from the file itself when the caller did not know it. */
+    private val probedDuration = mutableStateOf(0L)
     /** Every song of the phone library, for the background-music picker. */
     private val musicTracks = mutableStateOf<List<AudioTrack>>(emptyList())
 
@@ -210,6 +213,16 @@ class VideoEditorActivity : ComponentActivity() {
             musicTracks.value = list
         }
 
+        // Some callers cannot know the length (the player reports "unknown"
+        // until it has read the file). Reading it from the file here keeps the
+        // trim bar and the clock from showing 00:00.
+        if (durationHint <= 0L || durationHint == C.TIME_UNSET) {
+            lifecycleScope.launch {
+                val probed = withContext(Dispatchers.IO) { probeDuration(this@VideoEditorActivity, sourceUri) }
+                if (probed > 0L) probedDuration.value = probed
+            }
+        }
+
         val store = LibraryStore(this)
         setContent {
             NavaTheme(themeMode = store.themeMode, accentId = store.accentId) {
@@ -218,7 +231,7 @@ class VideoEditorActivity : ComponentActivity() {
                         activity = this,
                         player = player,
                         title = sourceTitle,
-                        durationHint = durationHint,
+                        durationHint = if (probedDuration.value > 0L) probedDuration.value else durationHint,
                         exporting = exporting.value,
                         progress = progress.value,
                         status = status.value,
@@ -237,9 +250,20 @@ class VideoEditorActivity : ComponentActivity() {
 
     override fun onDestroy() {
         exportJob?.cancel()
-        player.release()
+        runCatching { player.release() }
         super.onDestroy()
     }
+
+    private fun probeDuration(context: Context, uri: Uri): Long = runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, uri)
+            val text = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+            text?.toLongOrNull() ?: 0L
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }.getOrDefault(0L)
 
     /* ---------------- export ---------------- */
 
@@ -330,8 +354,11 @@ class VideoEditorActivity : ComponentActivity() {
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
-            } catch (error: Exception) {
-                status.value = error.message ?: "ویرایش انجام نشد"
+            } catch (error: Throwable) {
+                // Out-of-memory or a codec failure must show a message here
+                // instead of closing the whole editor.
+                status.value = error.message?.takeIf { it.isNotBlank() }
+                    ?: "ویرایش انجام نشد؛ حافظه یا کدک دستگاه پاسخ نداد."
             } finally {
                 exporting.value = false
                 progress.value = 0f
@@ -504,6 +531,12 @@ private fun VideoEditorScreen(
     val scrollState = rememberScrollState()
 
     var duration by remember { mutableLongStateOf(if (durationHint > 0) durationHint else 0L) }
+    // The length may arrive later (probed from the file), so pick it up then.
+    LaunchedEffect(durationHint) {
+        if (durationHint > 0L && durationHint != C.TIME_UNSET && duration <= 0L) {
+            duration = durationHint
+        }
+    }
     var startFraction by remember { mutableFloatStateOf(0f) }
     var endFraction by remember { mutableFloatStateOf(1f) }
 
@@ -771,19 +804,37 @@ private fun VideoEditorScreen(
         onDispose { player.removeListener(listener) }
     }
 
+    val latestStartMs by rememberUpdatedState(startMs)
+    val latestEndMs by rememberUpdatedState(endMs)
+
     // Keep the preview inside the trimmed range, refresh the clock and pick
-    // up the real duration as soon as the player knows it.
-    LaunchedEffect(player, isPlaying, startMs, endMs) {
+    // up the real duration as soon as the player knows it. The loop runs on
+    // the player alone, so dragging the trim handles never restarts it.
+    LaunchedEffect(player) {
         while (true) {
-            val known = player.duration
+            val known = runCatching { player.duration }.getOrDefault(C.TIME_UNSET)
             if (known > 0L && known != C.TIME_UNSET && known != duration) {
                 duration = known
             }
-            if (player.isPlaying && endMs > startMs && player.currentPosition >= endMs) {
-                player.seekTo(startMs)
+            val current = runCatching { player.currentPosition }.getOrDefault(0L)
+            if (player.isPlaying && latestEndMs > latestStartMs && current >= latestEndMs) {
+                runCatching { player.seekTo(latestStartMs) }
             }
-            position = player.currentPosition
+            position = current
             delay(120)
+        }
+    }
+
+    // The chosen intro image is decoded once (downsampled, so a 50 MP photo
+    // never exhausts memory) and then shown only while the clip is inside the
+    // intro window. Decoding it inside that short window re-ran every tick and
+    // could crash the editor.
+    val introBitmap by produceState<Bitmap?>(initialValue = null, introImageUri) {
+        val uri = introImageUri
+        value = if (uri == null) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { decodeSampledBitmap(context, uri, 720) }
         }
     }
 
@@ -814,8 +865,12 @@ private fun VideoEditorScreen(
         }
     }
 
-    val clipPosition = (position - startMs).coerceIn(0L, (endMs - startMs).coerceAtLeast(0L))
     val clipLength = (endMs - startMs).coerceAtLeast(0L)
+    val clipPosition = if (clipLength > 0L) {
+        (position - startMs).coerceIn(0L, clipLength)
+    } else {
+        position.coerceAtLeast(0L)
+    }
 
     Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -935,32 +990,16 @@ private fun VideoEditorScreen(
 
                                 // The chosen intro image is shown at the very
                                 // start of the clip so the user sees where it goes.
-                                val introUri = introImageUri
-                                if (introUri != null &&
+                                val shownIntro = introBitmap
+                                if (introImageUri != null && shownIntro != null &&
                                     clipPosition <= (introSeconds * 1000f).toLong()
                                 ) {
-                                    val introBitmap by produceState<Bitmap?>(
-                                        initialValue = null,
-                                        introUri
-                                    ) {
-                                        value = withContext(Dispatchers.IO) {
-                                            runCatching {
-                                                context.contentResolver
-                                                    .openInputStream(introUri)
-                                                    ?.use { stream ->
-                                                        BitmapFactory.decodeStream(stream)
-                                                    }
-                                            }.getOrNull()
-                                        }
-                                    }
-                                    introBitmap?.let { bitmap ->
-                                        Image(
-                                            bitmap = bitmap.asImageBitmap(),
-                                            contentDescription = "عکس ابتدای ویدیو",
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier.fillMaxSize()
-                                        )
-                                    }
+                                    Image(
+                                        bitmap = shownIntro.asImageBitmap(),
+                                        contentDescription = "عکس ابتدای ویدیو",
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
                                 }
 
                                 // Caption and sticker are drawn as Compose text so
@@ -2242,3 +2281,29 @@ private fun queryName(context: Context, uri: Uri): String {
         }
     }.getOrNull()?.substringBeforeLast('.') ?: "ویدیوی دوم"
 }
+
+/**
+ * Decodes an image at most [maxSide] pixels wide/tall. A full-resolution photo
+ * can take hundreds of megabytes in memory and close the app, so the bounds
+ * are read first with inSampleSize.
+ */
+private fun decodeSampledBitmap(context: Context, uri: Uri, maxSide: Int): Bitmap? = runCatching {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+    }
+    val width = bounds.outWidth
+    val height = bounds.outHeight
+    if (width <= 0 || height <= 0) return@runCatching null
+    var sample = 1
+    while (width / (sample * 2) >= maxSide || height / (sample * 2) >= maxSide) {
+        sample *= 2
+    }
+    val options = BitmapFactory.Options().apply {
+        inSampleSize = sample
+        inPreferredConfig = Bitmap.Config.ARGB_8888
+    }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, options)
+    }
+}.getOrNull()
