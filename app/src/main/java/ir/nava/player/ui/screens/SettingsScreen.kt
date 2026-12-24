@@ -123,7 +123,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surface),
+                    .background(androidx.compose.ui.graphics.Color(0xFFF4F7FF)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -133,7 +133,7 @@ fun SettingsScreen(
                     contentDescription = null,
                     tint = androidx.compose.ui.graphics.Color.Unspecified,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
                 )
             }

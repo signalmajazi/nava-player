@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
@@ -32,6 +33,9 @@ object EqualizerController {
         val bassSupported: Boolean = false,
         val virtualizerSupported: Boolean = false,
         val loudnessSupported: Boolean = false,
+        /** Room sound for music: 0 = off, 1..6 = PresetReverb presets. */
+        val reverbPreset: Int = 0,
+        val reverbSupported: Boolean = false,
         val autoEnabled: Boolean = true,
         val autoGenre: String = "",
         val autoPresetName: String? = null,
@@ -49,6 +53,7 @@ object EqualizerController {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var loudness: LoudnessEnhancer? = null
+    private var reverb: PresetReverb? = null
     private var player: ExoPlayer? = null
     private var analyticsListener: AnalyticsListener? = null
     private var currentGenre: String? = null
@@ -100,6 +105,7 @@ object EqualizerController {
         runCatching { bassBoost = BassBoost(0, sessionId).also { applyBass(it) } }
         runCatching { virtualizer = Virtualizer(0, sessionId).also { applyVirtualizer(it) } }
         runCatching { loudness = LoudnessEnhancer(sessionId).also { applyLoudness(it) } }
+        runCatching { reverb = PresetReverb(0, sessionId).also { applyReverb(it) } }
     }
 
     private fun applyStored(eq: Equalizer) {
@@ -149,6 +155,25 @@ object EqualizerController {
         }
     }
 
+    private fun applyReverb(effect: PresetReverb) {
+        val prefs = store ?: return
+        runCatching {
+            val preset = prefs.reverbPreset
+            if (preset > 0) {
+                effect.setPreset(preset.toShort())
+                effect.enabled = true
+            } else {
+                effect.enabled = false
+            }
+        }
+    }
+
+    /** Picks one of the room sounds (0 = off, 1 small room … 6 plate). */
+    fun setReverbPreset(value: Int) {
+        store?.reverbPreset = value
+        reverb?.let { applyReverb(it) }
+    }
+
     fun setBassStrength(value: Short) {
         store?.bassStrength = value
         bassBoost?.let { applyBass(it) }
@@ -182,6 +207,7 @@ object EqualizerController {
         setBassStrength(0)
         setVirtualizerStrength(0)
         setLoudnessGain(0)
+        setReverbPreset(0)
     }
 
     private fun release() {
@@ -189,10 +215,12 @@ object EqualizerController {
         runCatching { bassBoost?.release() }
         runCatching { virtualizer?.release() }
         runCatching { loudness?.release() }
+        runCatching { reverb?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
         loudness = null
+        reverb = null
     }
 
     fun setEnabled(enabled: Boolean) {
@@ -429,6 +457,8 @@ object EqualizerController {
                 bassStrength = prefs?.bassStrength ?: 0,
                 virtualizerStrength = prefs?.virtualizerStrength ?: 0,
                 loudnessGainMb = prefs?.loudnessGainMb ?: 0,
+                reverbPreset = prefs?.reverbPreset ?: 0,
+                reverbSupported = reverb != null,
                 autoEnabled = prefs?.equalizerAutoPreset ?: true,
                 autoGenre = currentGenre.orEmpty(),
                 customPresets = customNames,
@@ -467,6 +497,8 @@ object EqualizerController {
                 bassSupported = bassBoost != null,
                 virtualizerSupported = virtualizer != null,
                 loudnessSupported = loudness != null,
+                reverbPreset = prefs?.reverbPreset ?: 0,
+                reverbSupported = reverb != null,
                 autoEnabled = autoEnabled,
                 autoGenre = currentGenre.orEmpty(),
                 autoPresetName = if (autoIndex >= 0) presets.getOrNull(autoIndex) else null,

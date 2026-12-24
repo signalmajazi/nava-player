@@ -17,6 +17,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.SurroundSound
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -35,6 +37,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import ir.nava.player.ui.components.EqualizerPanel
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.playback.EqualizerController
 import ir.nava.player.ui.components.SettingsGroup
 import ir.nava.player.ui.components.SettingsPage
 import ir.nava.player.ui.components.SettingsSectionHint
@@ -51,6 +54,8 @@ fun AudioSettingsScreen(onBack: () -> Unit) {
     var cameraKeep by remember { mutableStateOf(store.keepPlayingDuringCamera) }
     var crossfade by remember { mutableStateOf(store.crossfadeEnabled) }
     var crossfadeMs by remember { mutableIntStateOf(store.crossfadeMs) }
+    var skipSilence by remember { mutableStateOf(store.skipSilence) }
+    var reverb by remember { mutableIntStateOf(store.reverbPreset) }
 
     SettingsPage(
         title = "صدا و اکولایزر",
@@ -106,6 +111,48 @@ fun AudioSettingsScreen(onBack: () -> Unit) {
                                 label = { Text(label) }
                             )
                         }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        SettingsGroup(title = "سکوت و فضای صدا") {
+            SettingsSwitchRow(
+                icon = Icons.Filled.FastForward,
+                title = "رد کردن سکوت",
+                subtitle = "فاصله‌های بی‌صدا بین بخش‌های آهنگ سریع رد می‌شوند؛ مثل همین قابلیت در MX Player",
+                checked = skipSilence,
+                onCheckedChange = {
+                    skipSilence = it
+                    store.skipSilence = it
+                }
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "فضای صدا (اکو و سالن)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(6.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    0 to "خاموش",
+                    1 to "اتاق کوچک",
+                    2 to "اتاق متوسط",
+                    3 to "اتاق بزرگ",
+                    4 to "سالن متوسط",
+                    5 to "سالن بزرگ",
+                    6 to "صفحه"
+                ).forEach { (id, label) ->
+                    FilterChip(
+                        selected = reverb == id,
+                        onClick = {
+                            reverb = id
+                            EqualizerController.setReverbPreset(id)
+                        },
+                        label = { Text(label) }
+                    )
                 }
             }
         }

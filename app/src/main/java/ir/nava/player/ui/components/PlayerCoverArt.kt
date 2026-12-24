@@ -113,19 +113,28 @@ private fun ArtImage(
         modifier = modifier.background(placeholder),
         contentAlignment = Alignment.Center
     ) {
-        // Songs without a cover show the AVA Player logo.
-        Image(
-            painter = painterResource(R.drawable.nava_logo),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-        )
+        // Songs without a cover show the AVA Player logo, complete and
+        // centred (never cropped) on a soft light plate so it stays visible
+        // in both light and dark themes.
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.64f)
+                .clip(RoundedCornerShape(28.dp))
+                .background(Color.White.copy(alpha = 0.92f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(R.drawable.nava_logo),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.fillMaxSize(0.78f)
+            )
+        }
         if (!artworkUri.isNullOrBlank()) {
             AsyncImage(
                 model = ImageRequest.Builder(context)
                     .data(artworkUri)
                     .crossfade(true)
-                    .error(R.drawable.nava_logo)
                     .build(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,

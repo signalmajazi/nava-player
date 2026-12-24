@@ -84,7 +84,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier
                     .size(62.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.2f)),
+                    .background(Color.White.copy(alpha = 0.94f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -94,7 +94,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                     contentDescription = null,
                     tint = Color.Unspecified,
                     modifier = Modifier
-                        .size(58.dp)
+                        .size(48.dp)
                         .clip(CircleShape)
                 )
             }

@@ -414,6 +414,7 @@ class VideoPlayerActivity : ComponentActivity() {
             player.playWhenReady = true
         }
         player.setPlaybackSpeed(store.videoSpeed)
+        playerView.resizeMode = store.videoResizeMode
         player.prepare()
         mediaVersion.intValue++
     }
@@ -445,6 +446,12 @@ class VideoPlayerActivity : ComponentActivity() {
     internal fun setPlaybackSpeed(value: Float) {
         store.videoSpeed = value
         player.setPlaybackSpeed(value)
+    }
+
+    /** Remembers the aspect-ratio mode so every next video uses it too. */
+    internal fun setVideoResizeMode(mode: Int) {
+        store.videoResizeMode = mode
+        playerView.resizeMode = mode
     }
 
     internal fun playNext(auto: Boolean = false) {
@@ -1226,7 +1233,7 @@ private fun VideoPlayerScreen(
     var locked by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(initialSpeed) }
     val currentSpeed by rememberUpdatedState(speed)
-    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var resizeMode by remember { mutableIntStateOf(playerView.resizeMode) }
     var showSettings by remember { mutableStateOf(false) }
     var showTracks by remember { mutableStateOf(false) }
     var showMore by remember { mutableStateOf(false) }
@@ -1377,9 +1384,8 @@ private fun VideoPlayerScreen(
                         sleepAtEnd.value -> {
                             sleepAtEnd.value = false
                             showFeedback("تایمر خواب: پایان ویدیو")
-                            // Rewind to the first frame so the player is ready
-                            // from the start instead of sitting on the last frame.
-                            player.seekTo(0L)
+                            // Stay on the last frame; dragging the bar back or
+                            // tapping replay starts it again.
                             ended = true
                             controlsVisible = true
                         }
@@ -1392,10 +1398,9 @@ private fun VideoPlayerScreen(
                             )
                         }
                         else -> {
-                            // After the video finishes, jump back to the start
-                            // automatically (no manual drag of the seek bar).
-                            player.seekTo(0L)
-                            player.playWhenReady = false
+                            // Stay on the last frame instead of jumping back to
+                            // the start. Tap replay or drag the bar to the left
+                            // to watch again.
                             ended = true
                             controlsVisible = true
                         }
@@ -2252,7 +2257,7 @@ private fun VideoPlayerScreen(
             resizeMode = resizeMode,
             onResizeMode = { mode ->
                 resizeMode = mode
-                playerView.resizeMode = mode
+                activity.setVideoResizeMode(mode)
                 showFeedback(
                     when (mode) {
                         AspectRatioFrameLayout.RESIZE_MODE_FILL -> "نسبت تصویر: پر کردن"
@@ -2431,7 +2436,7 @@ private fun VideoPlayerScreen(
                             selected = resizeMode == mode,
                             onClick = {
                                 resizeMode = mode
-                                playerView.resizeMode = mode
+                                activity.setVideoResizeMode(mode)
                             },
                             label = { Text(label) }
                         )

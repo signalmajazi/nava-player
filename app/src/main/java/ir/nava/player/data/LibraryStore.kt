@@ -495,6 +495,16 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_CROSSFADE_MS, 2500)
         set(value) = prefs.edit().putInt(KEY_CROSSFADE_MS, value).apply()
 
+    /** Skip silent gaps at the start / middle / end of a song (like MX Player). */
+    var skipSilence: Boolean
+        get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
+
+    /** Reverb / room sound for music: 0 = off, 1..6 = PresetReverb presets. */
+    var reverbPreset: Int
+        get() = prefs.getInt(KEY_REVERB, 0).coerceIn(0, 6)
+        set(value) = prefs.edit().putInt(KEY_REVERB, value.coerceIn(0, 6)).apply()
+
     /** Pitch multiplier applied to playback, 1.0 = original. */
     var pitch: Float
         get() = prefs.getFloat(KEY_PITCH, 1f).takeIf { it in 0.5f..2f } ?: 1f
@@ -623,6 +633,13 @@ class LibraryStore(context: Context) {
         get() = prefs.getFloat(KEY_VIDEO_SPEED, 1f).coerceIn(0.25f, 3f)
         set(value) = prefs.edit().putFloat(KEY_VIDEO_SPEED, value.coerceIn(0.25f, 3f)).apply()
 
+    /** Last aspect-ratio mode picked in the video player (PlayerView resize mode). */
+    var videoResizeMode: Int
+        get() = prefs.getInt(KEY_VIDEO_RESIZE, 0).let {
+            if (it == 0 || it == 3 || it == 4) it else 0
+        }
+        set(value) = prefs.edit().putInt(KEY_VIDEO_RESIZE, value).apply()
+
     /** What to do when a video has a saved position: ask, resume or restart. */
     var videoResumeMode: Int
         get() = prefs.getInt(KEY_VIDEO_RESUME, RESUME_ASK).let {
@@ -697,6 +714,9 @@ class LibraryStore(context: Context) {
         private const val KEY_CAMERA_KEEP = "camera_keep_playing"
         private const val KEY_CROSSFADE = "crossfade_enabled"
         private const val KEY_CROSSFADE_MS = "crossfade_ms"
+        private const val KEY_SKIP_SILENCE = "skip_silence"
+        private const val KEY_REVERB = "fx_reverb"
+        private const val KEY_VIDEO_RESIZE = "video_resize_mode"
         private const val KEY_PITCH = "playback_pitch"
         private const val KEY_BG_PLAY = "video_bg_play"
         private const val KEY_NIGHT_MODE = "video_night_mode"

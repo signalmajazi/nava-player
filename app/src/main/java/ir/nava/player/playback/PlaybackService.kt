@@ -88,6 +88,7 @@ class PlaybackService : MediaLibraryService() {
             .setSeekForwardIncrementMs(10_000)
             .build()
         player = exo
+        exo.skipSilenceEnabled = store.skipSilence
 
         exo.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -253,6 +254,9 @@ class PlaybackService : MediaLibraryService() {
             while (isActive) {
                 delay(200)
                 val exo = player ?: continue
+                // "Skip silence" can be switched on or off while a song plays.
+                val skip = store.skipSilence
+                if (exo.skipSilenceEnabled != skip) exo.skipSilenceEnabled = skip
                 if (!store.crossfadeEnabled || !exo.isPlaying) continue
                 val duration = exo.duration
                 if (duration <= 0L) continue
