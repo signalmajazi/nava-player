@@ -495,7 +495,7 @@ class LibraryStore(context: Context) {
         get() = prefs.getInt(KEY_CROSSFADE_MS, 2500)
         set(value) = prefs.edit().putInt(KEY_CROSSFADE_MS, value).apply()
 
-    /** Skip silent gaps at the start / middle / end of a song (like MX Player). */
+    /** Kept for backward compatibility; silence skipping is no longer used. */
     var skipSilence: Boolean
         get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
         set(value) = prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()

@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -122,16 +124,16 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 4.dp, bottom = 10.dp),
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 2.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                CountPill(text = "${tracks.size} آهنگ")
-                Spacer(Modifier.width(8.dp))
-                CountPill(text = "${videos.size} ویدیو")
+                CountPill(text = "${faDigits(tracks.size.toString())} آهنگ")
+                Spacer(Modifier.width(6.dp))
+                CountPill(text = "${faDigits(videos.size.toString())} ویدیو")
                 Spacer(Modifier.weight(1f))
                 if (favTracks.isNotEmpty()) {
-                    CountPill(text = "${favorites.size} علاقه‌مندی")
+                    CountPill(text = "${faDigits(favorites.size.toString())} علاقه‌مندی")
                 }
             }
         }
@@ -141,20 +143,20 @@ fun HomeScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(22.dp))
+                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .clip(RoundedCornerShape(20.dp))
                         .background(LocalNavaGradient.current)
                         .clickable {
                             player.setShuffle(true)
                             player.playTracks(tracks.shuffled(), 0)
                             onOpenPlayer()
                         }
-                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                        .padding(horizontal = 16.dp, vertical = 15.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(LocalOnNavaGradient.current.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center
@@ -174,7 +176,7 @@ fun HomeScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "${tracks.size} آهنگ · همین حالا شروع کن",
+                                text = "${faDigits(tracks.size.toString())} آهنگ · همین حالا شروع کن",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LocalOnNavaGradient.current.copy(alpha = 0.78f)
                             )
@@ -195,7 +197,7 @@ fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                        .padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 0.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -213,6 +215,18 @@ fun HomeScreen(
                             Text(if (allSelected) "هیچ‌کدام" else "انتخاب همه")
                         }
                     } else {
+                        if (history.size >= 2) {
+                            IconButton(onClick = {
+                                historySelecting = true
+                                selectedHistory = emptySet()
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Filled.Checklist,
+                                    contentDescription = "انتخاب چندتایی برای حذف",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                         TextButton(onClick = {
                             player.playTracks(history, 0)
                             onOpenPlayer()
@@ -225,8 +239,8 @@ fun HomeScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(bottom = 6.dp),
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 2.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -251,8 +265,8 @@ fun HomeScreen(
             }
             item {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     itemsIndexed(history) { index, track ->
                         val isSelected = track.id in selectedHistory
@@ -342,22 +356,6 @@ fun HomeScreen(
                     }
                 }
             }
-            if (!historySelecting && history.size >= 2) {
-                item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 20.dp)
-                            .padding(top = 4.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        TextButton(onClick = {
-                            historySelecting = true
-                            selectedHistory = emptySet()
-                        }) { Text("انتخاب چندتایی برای حذف") }
-                    }
-                }
-            }
         }
 
         item {
@@ -368,18 +366,18 @@ fun HomeScreen(
                     newPlaylistName = ""
                     showCreatePlaylist = true
                 },
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 4.dp)
             )
         }
         item {
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 item {
                     Column(
                         modifier = Modifier
-                            .width(120.dp)
+                            .width(112.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 newPlaylistName = ""
@@ -388,7 +386,7 @@ fun HomeScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(120.dp)
+                                .size(112.dp)
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(MaterialTheme.colorScheme.surfaceVariant),
                             contentAlignment = Alignment.Center
@@ -417,7 +415,7 @@ fun HomeScreen(
             item {
                 SectionHeader(
                     title = "علاقه‌مندی‌ها",
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 )
             }
             itemsIndexed(favTracks) { index, track ->
@@ -432,7 +430,7 @@ fun HomeScreen(
                     },
                     onLongClick = { optionsTrack = track },
                     onMore = { optionsTrack = track },
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
         }
@@ -446,7 +444,7 @@ fun HomeScreen(
                         player.playTracks(newestTracks, 0)
                         onOpenPlayer()
                     },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 )
             }
             itemsIndexed(newestTracks, key = { _, t -> "new_${t.id}" }) { index, track ->
@@ -461,7 +459,7 @@ fun HomeScreen(
                     },
                     onLongClick = { optionsTrack = track },
                     onMore = { optionsTrack = track },
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
         }
@@ -475,7 +473,7 @@ fun HomeScreen(
                         player.playTracks(mostPlayed, 0)
                         onOpenPlayer()
                     },
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 )
             }
             itemsIndexed(mostPlayed, key = { _, t -> "most_${t.id}" }) { index, track ->
@@ -490,7 +488,7 @@ fun HomeScreen(
                     },
                     onLongClick = { optionsTrack = track },
                     onMore = { optionsTrack = track },
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    modifier = Modifier.padding(horizontal = 8.dp)
                 )
             }
         }
@@ -501,20 +499,20 @@ fun HomeScreen(
                     title = "ویدیوها",
                     action = "همه",
                     onAction = onGoVideos,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 )
             }
             item {
                 LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(recentVideos, key = { it.id }) { video ->
                         VideoCard(
                             video = video,
                             onClick = { onOpenVideo(video, recentVideos) },
                             onMore = { optionsVideo = video },
-                            modifier = Modifier.width(220.dp)
+                            modifier = Modifier.width(210.dp)
                         )
                     }
                 }
@@ -554,19 +552,19 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 QuickTile(
                     title = "همه آهنگ‌ها",
-                    count = "${tracks.size}",
+                    count = faDigits(tracks.size.toString()),
                     icon = Icons.Filled.MusicNote,
                     onClick = onGoSongs,
                     modifier = Modifier.weight(1f)
                 )
                 QuickTile(
                     title = "همه ویدیوها",
-                    count = "${videos.size}",
+                    count = faDigits(videos.size.toString()),
                     icon = Icons.Filled.VideoLibrary,
                     onClick = onGoVideos,
                     modifier = Modifier.weight(1f)
@@ -575,9 +573,9 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(bottom = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 8.dp)
+                    .padding(bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 QuickTile(
                     title = "پخش از لینک",
@@ -588,7 +586,7 @@ fun HomeScreen(
                 )
                 QuickTile(
                     title = "پلی‌لیست‌ها",
-                    count = "${playlists.size}",
+                    count = faDigits(playlists.size.toString()),
                     icon = Icons.Filled.QueueMusic,
                     onClick = { showPlaylistPicker = true },
                     modifier = Modifier.weight(1f)

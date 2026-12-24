@@ -27,7 +27,6 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Redeem
-import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -68,11 +67,9 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-private const val FALLBACK_SUPPORT_BALE = "https://ble.ir/majaziwc"
-private const val FALLBACK_SUPPORT_EMAIL = "mihanp20@gmail.com"
 
 /**
- * «من و اشتراک»: phone-number sign in with SMS code, profile, subscription
+ * «آوای من»: phone-number sign in with SMS code, profile, subscription
  * status, plans, redeem codes, purchase history, sign out and account
  * deletion. Nothing from the phone's library is ever sent to the server.
  */
@@ -348,11 +345,9 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
         "bazaar" -> "بازار"
         else -> ""
     }
-    val supportBale = config?.supportBale?.ifBlank { FALLBACK_SUPPORT_BALE } ?: FALLBACK_SUPPORT_BALE
-    val supportEmail = config?.supportEmail?.ifBlank { FALLBACK_SUPPORT_EMAIL } ?: FALLBACK_SUPPORT_EMAIL
 
     SettingsPage(
-        title = "من و اشتراک",
+        title = "آوای من",
         subtitle = "حساب، اشتراک و پلن‌های آوا",
         onBack = onBack
     ) {
@@ -810,42 +805,6 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(14.dp))
-        }
-
-        /* ---------------- support & privacy ---------------- */
-        SettingsGroup(title = "پشتیبانی") {
-            Text(
-                text = "برای مشکل در ورود، کد فعال‌سازی یا اشتراک با پشتیبانی آوا در ارتباط باش.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SettingsActionPill(
-                    icon = Icons.Filled.SupportAgent,
-                    label = "پیام در بله",
-                    modifier = Modifier.weight(1f)
-                ) {
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(supportBale)))
-                    }
-                }
-                SettingsActionPill(
-                    icon = Icons.Filled.SupportAgent,
-                    label = "ایمیل پشتیبانی",
-                    modifier = Modifier.weight(1f)
-                ) {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:$supportEmail"))
-                        )
-                    }
-                }
-            }
-            SettingsSectionHint(
-                "اطلاعات حساب (شماره موبایل، نام نمایشی و سابقهٔ اشتراک) فقط روی سرور آوا نگه‌داری می‌شود " +
-                    "و کتابخانه، فایل‌ها و تاریخچهٔ پخش گوشی هرگز فرستاده نمی‌شوند."
-            )
         }
 
         /* ---------------- session actions ---------------- */

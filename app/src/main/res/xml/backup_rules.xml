@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <include domain="sharedpref" path="." />
+    <!-- Nothing is backed up: account token, PIN hash and library stay on this phone. -->
 </full-backup-content>

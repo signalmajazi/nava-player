@@ -4,16 +4,19 @@ import android.content.Context
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
-import android.media.audiofx.PresetReverb
 import android.media.audiofx.Virtualizer
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import ir.nava.player.data.LibraryStore
+import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Wraps the platform 10-band equalizer around the player's audio session.
  * Settings survive app restarts and are re-applied whenever the session changes.
+ *
+ * The panel can subscribe with [addListener] so it follows the playing song
+ * and every change immediately, instead of polling.
  */
 object EqualizerController {
 
@@ -33,9 +36,6 @@ object EqualizerController {
         val bassSupported: Boolean = false,
         val virtualizerSupported: Boolean = false,
         val loudnessSupported: Boolean = false,
-        /** Room sound for music: 0 = off, 1..6 = PresetReverb presets. */
-        val reverbPreset: Int = 0,
-        val reverbSupported: Boolean = false,
         val autoEnabled: Boolean = true,
         val autoGenre: String = "",
         val autoPresetName: String? = null,
@@ -53,7 +53,6 @@ object EqualizerController {
     private var bassBoost: BassBoost? = null
     private var virtualizer: Virtualizer? = null
     private var loudness: LoudnessEnhancer? = null
-    private var reverb: PresetReverb? = null
     private var player: ExoPlayer? = null
     private var analyticsListener: AnalyticsListener? = null
     private var currentGenre: String? = null
@@ -62,6 +61,21 @@ object EqualizerController {
     private var currentTitle: String = ""
     /** True once the user picked a preset or moved a band for the current track. */
     private var manualOverride = false
+
+    private val listeners = CopyOnWriteArraySet<() -> Unit>()
+
+    /** Registers a listener that is called after any change (song, preset, bands…). */
+    fun addListener(listener: () -> Unit) {
+        listeners.add(listener)
+    }
+
+    fun removeListener(listener: () -> Unit) {
+        listeners.remove(listener)
+    }
+
+    private fun notifyChanged() {
+        listeners.forEach { listener -> runCatching { listener() } }
+    }
 
     fun init(context: Context) {
         store = LibraryStore(context.applicationContext)
@@ -92,6 +106,7 @@ object EqualizerController {
         analyticsListener = null
         player = null
         release()
+        notifyChanged()
     }
 
     private fun bind(sessionId: Int) {
@@ -105,7 +120,7 @@ object EqualizerController {
         runCatching { bassBoost = BassBoost(0, sessionId).also { applyBass(it) } }
         runCatching { virtualizer = Virtualizer(0, sessionId).also { applyVirtualizer(it) } }
         runCatching { loudness = LoudnessEnhancer(sessionId).also { applyLoudness(it) } }
-        runCatching { reverb = PresetReverb(0, sessionId).also { applyReverb(it) } }
+        notifyChanged()
     }
 
     private fun applyStored(eq: Equalizer) {
@@ -134,8 +149,8 @@ object EqualizerController {
     private fun applyBass(boost: BassBoost) {
         val prefs = store ?: return
         runCatching {
-            boost.enabled = prefs.bassStrength > 0
             boost.setStrength(prefs.bassStrength)
+            boost.enabled = prefs.bassStrength > 0
         }
     }
 
@@ -155,38 +170,22 @@ object EqualizerController {
         }
     }
 
-    private fun applyReverb(effect: PresetReverb) {
-        val prefs = store ?: return
-        runCatching {
-            val preset = prefs.reverbPreset
-            if (preset > 0) {
-                effect.setPreset(preset.toShort())
-                effect.enabled = true
-            } else {
-                effect.enabled = false
-            }
-        }
-    }
-
-    /** Picks one of the room sounds (0 = off, 1 small room … 6 plate). */
-    fun setReverbPreset(value: Int) {
-        store?.reverbPreset = value
-        reverb?.let { applyReverb(it) }
-    }
-
     fun setBassStrength(value: Short) {
         store?.bassStrength = value
         bassBoost?.let { applyBass(it) }
+        notifyChanged()
     }
 
     fun setVirtualizerStrength(value: Short) {
         store?.virtualizerStrength = value
         virtualizer?.let { applyVirtualizer(it) }
+        notifyChanged()
     }
 
     fun setLoudnessGain(gainMb: Int) {
         store?.loudnessGainMb = gainMb
         loudness?.let { applyLoudness(it) }
+        notifyChanged()
     }
 
     /** Puts the equalizer and every extra effect back to neutral. */
@@ -207,7 +206,7 @@ object EqualizerController {
         setBassStrength(0)
         setVirtualizerStrength(0)
         setLoudnessGain(0)
-        setReverbPreset(0)
+        notifyChanged()
     }
 
     private fun release() {
@@ -215,17 +214,16 @@ object EqualizerController {
         runCatching { bassBoost?.release() }
         runCatching { virtualizer?.release() }
         runCatching { loudness?.release() }
-        runCatching { reverb?.release() }
         equalizer = null
         bassBoost = null
         virtualizer = null
         loudness = null
-        reverb = null
     }
 
     fun setEnabled(enabled: Boolean) {
         store?.equalizerEnabled = enabled
         runCatching { equalizer?.enabled = enabled }
+        notifyChanged()
     }
 
     fun setPreset(index: Int) {
@@ -237,7 +235,9 @@ object EqualizerController {
             prefs.equalizerCustomActive = -1
             eq.usePreset(index.toShort())
             persistBands(eq)
+            enableWithChange()
         }
+        notifyChanged()
     }
 
     fun setBandLevel(bandIndex: Short, level: Short) {
@@ -249,6 +249,17 @@ object EqualizerController {
             prefs.equalizerPreset = -1
             prefs.equalizerCustomActive = -1
             persistBands(eq)
+            enableWithChange()
+        }
+        notifyChanged()
+    }
+
+    /** Touching a preset or a band turns the equalizer on so the change is heard. */
+    private fun enableWithChange() {
+        val prefs = store ?: return
+        if (!prefs.equalizerEnabled) {
+            prefs.equalizerEnabled = true
+            runCatching { equalizer?.enabled = true }
         }
     }
 
@@ -280,11 +291,13 @@ object EqualizerController {
             runCatching {
                 if (perTrack in 0 until eq.numberOfPresets.toInt()) {
                     applyTrackPreset(eq, perTrack)
+                    notifyChanged()
                     return
                 }
             }
         }
         applyAutoPreset()
+        notifyChanged()
     }
 
     private fun applyTrackPreset(eq: Equalizer, index: Int) {
@@ -314,6 +327,7 @@ object EqualizerController {
                 applyAutoPreset()
             }
         }
+        notifyChanged()
     }
 
     fun setAutoPresetEnabled(enabled: Boolean) {
@@ -322,6 +336,7 @@ object EqualizerController {
             manualOverride = false
             applyAutoPreset()
         }
+        notifyChanged()
     }
 
     private fun applyAutoPreset() {
@@ -413,6 +428,7 @@ object EqualizerController {
         prefs.equalizerCustomPresets = encodeCustom(list)
         prefs.equalizerPreset = -1
         prefs.equalizerCustomActive = list.indexOfFirst { it.name == name }
+        notifyChanged()
         return true
     }
 
@@ -429,7 +445,9 @@ object EqualizerController {
             prefs.equalizerPreset = -1
             prefs.equalizerCustomActive = index
             persistBands(eq)
+            enableWithChange()
         }
+        notifyChanged()
     }
 
     fun deleteCustomPreset(index: Int) {
@@ -444,6 +462,7 @@ object EqualizerController {
             active > index -> active - 1
             else -> active
         }
+        notifyChanged()
     }
 
     fun snapshot(): EqState {
@@ -457,8 +476,6 @@ object EqualizerController {
                 bassStrength = prefs?.bassStrength ?: 0,
                 virtualizerStrength = prefs?.virtualizerStrength ?: 0,
                 loudnessGainMb = prefs?.loudnessGainMb ?: 0,
-                reverbPreset = prefs?.reverbPreset ?: 0,
-                reverbSupported = reverb != null,
                 autoEnabled = prefs?.equalizerAutoPreset ?: true,
                 autoGenre = currentGenre.orEmpty(),
                 customPresets = customNames,
@@ -497,8 +514,6 @@ object EqualizerController {
                 bassSupported = bassBoost != null,
                 virtualizerSupported = virtualizer != null,
                 loudnessSupported = loudness != null,
-                reverbPreset = prefs?.reverbPreset ?: 0,
-                reverbSupported = reverb != null,
                 autoEnabled = autoEnabled,
                 autoGenre = currentGenre.orEmpty(),
                 autoPresetName = if (autoIndex >= 0) presets.getOrNull(autoIndex) else null,

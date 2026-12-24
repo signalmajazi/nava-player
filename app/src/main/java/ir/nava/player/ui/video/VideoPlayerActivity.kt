@@ -1751,13 +1751,20 @@ private fun VideoPlayerScreen(
             )
 
             if (buffering) {
-                CircularProgressIndicator(
-                    color = Color.White,
-                    strokeWidth = 2.5.dp,
+                Box(
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .size(40.dp)
-                )
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        strokeWidth = 2.5.dp,
+                        modifier = Modifier.size(38.dp)
+                    )
+                }
             }
 
             // Soft scrim behind the controls, fades with them.
@@ -1861,8 +1868,9 @@ private fun VideoPlayerScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .clickable(enabled = hasPrevious) {
                                 touchControls()
                                 onPrevious()
@@ -1878,8 +1886,9 @@ private fun VideoPlayerScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .clickable { skipBy(-skipMs.toLong()) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1892,7 +1901,10 @@ private fun VideoPlayerScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
+                            .size(72.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.4f))
+                            .padding(4.dp)
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(listOf(accent, accentSecondary))
@@ -1932,8 +1944,9 @@ private fun VideoPlayerScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .clickable { skipBy(skipMs.toLong()) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -1946,8 +1959,9 @@ private fun VideoPlayerScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .size(46.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.45f))
                             .clickable(enabled = hasNext) {
                                 touchControls()
                                 onNext()

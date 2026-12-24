@@ -134,8 +134,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 if (controller?.isPlaying == true) saveCurrentPosition()
             }
         }
-        // Jump back to A as soon as the song reaches B, like KM Player's
-        // A-B repeat.
+        // Jump back to A as soon as the song reaches B (A-B repeat).
         viewModelScope.launch {
             while (isActive) {
                 delay(120)

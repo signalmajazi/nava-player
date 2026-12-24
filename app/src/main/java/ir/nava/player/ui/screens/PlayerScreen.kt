@@ -32,6 +32,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -160,8 +163,7 @@ fun PlayerScreen(
     var coverMessage by remember { mutableStateOf<String?>(null) }
     var rememberResume by remember { mutableStateOf(false) }
 
-    // Swipe the cover sideways to go to the next / previous song, like
-    // KM Player and MX Player.
+    // Swipe the cover sideways to go to the next / previous song.
     var swipeX by remember { mutableFloatStateOf(0f) }
     val settledSwipeX by animateFloatAsState(swipeX, label = "coverSwipe")
     val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
@@ -668,13 +670,17 @@ fun PlayerScreen(
     if (showEq) {
         ModalBottomSheet(
             onDismissRequest = { showEq = false },
-            sheetState = rememberModalBottomSheetState(),
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
         ) {
             Column(
                 Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
-                    .padding(bottom = 20.dp)
+                    .padding(top = 4.dp)
+                    .padding(bottom = 28.dp)
                     .navigationBarsPadding()
             ) {
                 EqualizerPanel()

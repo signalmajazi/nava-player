@@ -174,9 +174,9 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        // «من و اشتراک» sits above every other menu entry so the account
+        // «آوای من» sits above every other menu entry so the account
         // and subscription are always one tap away.
-        SettingsGroup(title = "من و اشتراک") {
+        SettingsGroup(title = "آوای من") {
             SettingsNavRow(
                 icon = Icons.Filled.AccountCircle,
                 title = "حساب و اشتراک من",

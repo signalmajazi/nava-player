@@ -96,7 +96,7 @@ fun NavaTopBar(
             IconButton(onClick = onAccount) {
                 Icon(
                     imageVector = Icons.Filled.AccountCircle,
-                    contentDescription = "من و اشتراک",
+                    contentDescription = "آوای من",
                     tint = MaterialTheme.colorScheme.primary
                 )
             }

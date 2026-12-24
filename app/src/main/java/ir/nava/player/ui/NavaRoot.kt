@@ -53,12 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import ir.nava.player.R
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.IncomingMedia
 import ir.nava.player.data.describeIncoming
@@ -88,14 +90,14 @@ import ir.nava.player.ui.screens.SongsScreen
 import ir.nava.player.ui.screens.VideosScreen
 import ir.nava.player.ui.video.VideoPlayerActivity
 
-private data class Tab(val route: String, val label: String, val icon: ImageVector)
+private data class Tab(val route: String, val label: String, val iconRes: Int)
 
 private val tabs = listOf(
-    Tab("home", "خانه", Icons.Filled.Home),
-    Tab("songs", "آهنگ‌ها", Icons.Filled.MusicNote),
-    Tab("videos", "ویدیوها", Icons.Filled.VideoLibrary),
-    Tab("browser", "مرورگر", Icons.Filled.Public),
-    Tab("settings", "تنظیمات", Icons.Filled.Settings)
+    Tab("home", "خانه", R.drawable.ic_nav_home),
+    Tab("songs", "آهنگ‌ها", R.drawable.ic_nav_music),
+    Tab("videos", "ویدیوها", R.drawable.ic_nav_video),
+    Tab("browser", "مرورگر", R.drawable.ic_nav_browser),
+    Tab("settings", "تنظیمات", R.drawable.ic_nav_settings)
 )
 
 @Composable
@@ -260,8 +262,9 @@ fun NavaRoot(
                                 },
                                 icon = {
                                     Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label
+                                        painter = painterResource(tab.iconRes),
+                                        contentDescription = tab.label,
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 },
                                 label = { Text(tab.label) },

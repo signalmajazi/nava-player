@@ -519,7 +519,7 @@ fun MiniPlayer(
         (positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    // Swipe gestures on the bar, like KM Player / MX Player:
+    // Swipe gestures on the bar:
     // down hides it, up opens the full player, left/right go to the next /
     // previous song.
     var dragX by remember { mutableFloatStateOf(0f) }
