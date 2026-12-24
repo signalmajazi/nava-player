@@ -453,7 +453,7 @@ private fun PermissionScreen(onRequest: () -> Unit, onOpenSettings: () -> Unit) 
             )
             Spacer(Modifier.height(10.dp))
             Text(
-                text = "برای دیدن آهنگ‌ها و ویدیوها، نوا به خواندن فایل‌های رسانه‌ای گوشی نیاز دارد. هیچ فایلی از گوشی خارج نمی‌شود.",
+                text = "برای دیدن آهنگ‌ها و ویدیوها، آوا به خواندن فایل‌های رسانه‌ای گوشی نیاز دارد. هیچ فایلی از گوشی خارج نمی‌شود.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center

@@ -82,7 +82,7 @@ fun SecuritySettingsScreen(onBack: () -> Unit) {
                 icon = Icons.Filled.Shield,
                 title = "قفل کردن برنامه",
                 subtitle = if (lockEnabled) {
-                    "برای باز کردن نوا، رمز یا اثر انگشت لازم است"
+                    "برای باز کردن آوا، رمز یا اثر انگشت لازم است"
                 } else {
                     "برنامه بدون پرسیدن رمز باز می‌شود"
                 },

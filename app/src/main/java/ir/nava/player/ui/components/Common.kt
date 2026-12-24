@@ -101,7 +101,7 @@ fun AlbumArt(
             .background(artworkFallback),
         contentAlignment = Alignment.Center
     ) {
-        // Songs without a cover show the Nava Player logo.
+        // Songs without a cover show the AVA Player logo.
         Image(
             painter = painterResource(R.drawable.nava_logo),
             contentDescription = null,
@@ -566,7 +566,7 @@ fun MiniPlayer(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = state.artist.ifBlank { "نوا" },
+                        text = state.artist.ifBlank { "آوا" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

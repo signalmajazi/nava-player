@@ -276,7 +276,7 @@ fun PlayerOptionsSheet(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track?.artist ?: "نوا پلیر",
+                        text = track?.artist ?: "آوا پلیر",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

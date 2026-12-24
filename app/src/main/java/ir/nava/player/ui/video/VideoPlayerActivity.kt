@@ -1377,6 +1377,9 @@ private fun VideoPlayerScreen(
                         sleepAtEnd.value -> {
                             sleepAtEnd.value = false
                             showFeedback("تایمر خواب: پایان ویدیو")
+                            // Rewind to the first frame so the player is ready
+                            // from the start instead of sitting on the last frame.
+                            player.seekTo(0L)
                             ended = true
                             controlsVisible = true
                         }
@@ -1389,6 +1392,10 @@ private fun VideoPlayerScreen(
                             )
                         }
                         else -> {
+                            // After the video finishes, jump back to the start
+                            // automatically (no manual drag of the seek bar).
+                            player.seekTo(0L)
+                            player.playWhenReady = false
                             ended = true
                             controlsVisible = true
                         }
@@ -2826,7 +2833,7 @@ private fun VideoPlayerScreen(
                     Text(playError!!, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "نوا همهٔ فرمت‌های رایج را با موتور خودش و FFmpeg می‌خواند. " +
+                        text = "آوا همهٔ فرمت‌های رایج را با موتور خودش و FFmpeg می‌خواند. " +
                             "اگر فایل سالم باشد و باز هم پخش نشد، با یک پخش‌کنندهٔ دیگر بازش کن.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

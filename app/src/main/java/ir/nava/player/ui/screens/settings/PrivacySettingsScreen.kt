@@ -49,14 +49,14 @@ fun PrivacySettingsScreen(
 ) {
     SettingsPage(
         title = "حریم خصوصی",
-        subtitle = "نوا با اطلاعات تو چه می‌کند",
+        subtitle = "آوا با اطلاعات تو چه می‌کند",
         onBack = onBack
     ) {
         SettingsGroup(title = "خلاصهٔ ساده") {
             PrivacyPoint(
                 icon = Icons.Filled.CloudOff,
                 title = "هیچ فایلی فرستاده نمی‌شود",
-                body = "آهنگ‌ها و ویدیوها فقط روی گوشی خودت خوانده می‌شوند. نوا سرور ندارد و چیزی آپلود نمی‌کند."
+                body = "آهنگ‌ها و ویدیوها فقط روی گوشی خودت خوانده می‌شوند. آوا سرور ندارد و چیزی آپلود نمی‌کند."
             )
             PrivacyPoint(
                 icon = Icons.Filled.PersonOff,
@@ -91,12 +91,12 @@ fun PrivacySettingsScreen(
             PrivacyPoint(
                 icon = Icons.Filled.Link,
                 title = "مرورگر لینک",
-                body = "آدرس لینکی که خودت وارد می‌کنی فقط برای بررسی نوع فایل و پخش، مستقیم به همان آدرس فرستاده می‌شود. تاریخچهٔ لینک‌ها روی همین گوشی می‌ماند و چیزی به سرور نوا فرستاده نمی‌شود."
+                body = "آدرس لینکی که خودت وارد می‌کنی فقط برای بررسی نوع فایل و پخش، مستقیم به همان آدرس فرستاده می‌شود. تاریخچهٔ لینک‌ها روی همین گوشی می‌ماند و چیزی به سرور آوا فرستاده نمی‌شود."
             )
             PrivacyPoint(
                 icon = Icons.Filled.Cast,
                 title = "ارسال به تلویزیون",
-                body = "ارسال فیلم به تلویزیون فقط روی شبکهٔ وای‌فای خانه انجام می‌شود؛ نوا برای پیدا کردن تلویزیون یک پیام محلی می‌فرستد و هیچ ارتباطی با اینترنت برقرار نمی‌کند."
+                body = "ارسال فیلم به تلویزیون فقط روی شبکهٔ وای‌فای خانه انجام می‌شود؛ آوا برای پیدا کردن تلویزیون یک پیام محلی می‌فرستد و هیچ ارتباطی با اینترنت برقرار نمی‌کند."
             )
             PrivacyPoint(
                 icon = Icons.Filled.Widgets,
@@ -109,7 +109,7 @@ fun PrivacySettingsScreen(
 
         SettingsGroup(title = "دسترسی‌ها") {
             Text(
-                text = "نوا فقط به فایل‌های صوتی و تصویری گوشی دسترسی می‌گیرد تا بتواند کتابخانه را نشان دهد. این دسترسی هر زمان از تنظیمات اندروید قابل لغو است.",
+                text = "آوا فقط به فایل‌های صوتی و تصویری گوشی دسترسی می‌گیرد تا بتواند کتابخانه را نشان دهد. این دسترسی هر زمان از تنظیمات اندروید قابل لغو است.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -161,7 +161,7 @@ fun PrivacySettingsScreen(
 
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "با ادامهٔ استفاده از نوا، با این سیاست موافقی.",
+            text = "با ادامهٔ استفاده از آوا، با این سیاست موافقی.",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

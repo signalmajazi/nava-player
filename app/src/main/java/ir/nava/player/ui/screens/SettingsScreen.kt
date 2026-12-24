@@ -140,7 +140,7 @@ fun SettingsScreen(
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(
-                    text = "نوا پلیر",
+                    text = "آوا پلیر",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -216,7 +216,7 @@ fun SettingsScreen(
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "درباره و پشتیبانی",
-                subtitle = "امکانات نوا، راه‌های ارتباط و پشتیبانی",
+                subtitle = "امکانات آوا، راه‌های ارتباط و پشتیبانی",
                 onClick = onOpenAbout
             )
         }

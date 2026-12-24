@@ -104,7 +104,7 @@ fun AiSettingsScreen(onBack: () -> Unit) {
             Text(
                 text = "کلید Gemini یا سرویس سازگار با OpenAI را این‌جا بگذار تا زیرنویس و متن ترانه " +
                     "به زبان دلخواهت ترجمه شود. کلید فقط روی همین گوشی ذخیره می‌شود و " +
-                    "نوا هیچ کلیدی از طرف خودش ندارد.",
+                    "آوا هیچ کلیدی از طرف خودش ندارد.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

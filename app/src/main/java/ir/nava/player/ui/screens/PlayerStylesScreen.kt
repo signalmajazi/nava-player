@@ -244,7 +244,7 @@ private fun StylePage(style: PlayerStyle, accent: Color, active: Boolean) {
                         color = skin.onColor
                     )
                     Text(
-                        text = "نوا پلیر",
+                        text = "آوا پلیر",
                         style = MaterialTheme.typography.labelSmall,
                         color = skin.mutedColor
                     )

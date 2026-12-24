@@ -73,7 +73,7 @@ fun NavaTopBar(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "نوا پلیر",
+                text = "آوا پلیر",
                 style = MaterialTheme.typography.headlineSmall.copy(
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 0.sp

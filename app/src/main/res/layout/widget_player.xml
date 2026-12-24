@@ -13,7 +13,7 @@
         android:layout_height="wrap_content"
         android:ellipsize="end"
         android:maxLines="1"
-        android:text="نوا پلیر"
+        android:text="آوا پلیر"
         android:textColor="#FFFFFFFF"
         android:textSize="14sp"
         android:textStyle="bold" />

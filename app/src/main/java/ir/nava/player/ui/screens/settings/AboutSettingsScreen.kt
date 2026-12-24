@@ -68,7 +68,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
 
     SettingsPage(
         title = "درباره و پشتیبانی",
-        subtitle = "نوا پلیر، امکانات و راه ارتباط",
+        subtitle = "آوا پلیر، امکانات و راه ارتباط",
         onBack = onBack
     ) {
         // Hero
@@ -101,7 +101,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column {
                 Text(
-                    text = "نوا پلیر",
+                    text = "آوا پلیر",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = LocalOnNavaGradient.current
@@ -124,11 +124,11 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
 
         DropdownCard(
             icon = Icons.Filled.Info,
-            title = "درباره نوا",
+            title = "درباره آوا",
             initiallyOpen = true
         ) {
             Text(
-                text = "نوا یک پخش‌کنندهٔ سبک و سریع است که روی گوشی خودت کار می‌کند: " +
+                text = "آوا یک پخش‌کنندهٔ سبک و سریع است که روی گوشی خودت کار می‌کند: " +
                     "کتابخانهٔ آهنگ و ویدیو را می‌خواند، با اکولایزر و تایمر خواب پخش می‌کند، " +
                     "متن ترانه را نشان می‌دهد، فیلم‌ها را با زیرنویس و امکانات کامل پخش می‌کند " +
                     "و لینک‌های مستقیم صدا و فیلم را داخل مرورگر خودش باز می‌کند. " +
@@ -143,7 +143,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
 
         DropdownCard(
             icon = Icons.Filled.Verified,
-            title = "امکانات نوا"
+            title = "امکانات آوا"
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
@@ -224,7 +224,7 @@ fun AboutSettingsScreen(onBack: () -> Unit) {
                             Intent.ACTION_SENDTO,
                             Uri.parse("mailto:$SUPPORT_EMAIL")
                         ).apply {
-                            putExtra(Intent.EXTRA_SUBJECT, "پشتیبانی نوا پلیر")
+                            putExtra(Intent.EXTRA_SUBJECT, "پشتیبانی آوا پلیر")
                         }
                         val opened = runCatching {
                             context.startActivity(Intent.createChooser(intent, "ارسال ایمیل"))

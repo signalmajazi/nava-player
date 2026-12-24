@@ -275,7 +275,7 @@ class PlaybackService : MediaLibraryService() {
         .setMediaId(ROOT_ID)
         .setMediaMetadata(
             MediaMetadata.Builder()
-                .setTitle("نوا")
+                .setTitle("آوا")
                 .setIsBrowsable(true)
                 .setIsPlayable(false)
                 .build()
@@ -290,7 +290,7 @@ class PlaybackService : MediaLibraryService() {
                     when (mediaId) {
                         SONGS_ID -> "همهٔ آهنگ‌ها"
                         FAVORITES_ID -> "علاقه‌مندی‌ها"
-                        else -> "نوا"
+                        else -> "آوا"
                     }
                 )
                 .setIsBrowsable(true)

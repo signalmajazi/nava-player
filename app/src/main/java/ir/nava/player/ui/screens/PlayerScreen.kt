@@ -246,7 +246,7 @@ fun PlayerScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        text = if (state.queueSize > 1) "${state.queueSize} آهنگ در صف" else "نوا",
+                        text = if (state.queueSize > 1) "${state.queueSize} آهنگ در صف" else "آوا",
                         style = MaterialTheme.typography.labelSmall,
                         color = skin.mutedColor,
                         textAlign = TextAlign.Center,
@@ -310,7 +310,7 @@ fun PlayerScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = state.artist.ifBlank { "نوا" },
+                        text = state.artist.ifBlank { "آوا" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = skin.mutedColor,
                         maxLines = 1,

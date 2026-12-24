@@ -71,7 +71,7 @@ class NavaWidgetProvider : AppWidgetProvider() {
 
         views.setTextViewText(
             R.id.widget_title,
-            store.lastTitle.ifBlank { "نوا پلیر" }
+            store.lastTitle.ifBlank { "آوا پلیر" }
         )
         views.setTextViewText(
             R.id.widget_artist,

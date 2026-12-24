@@ -149,7 +149,7 @@ fun AppLockScreen(
 
     val promptInfo = remember {
         BiometricPrompt.PromptInfo.Builder()
-            .setTitle("باز کردن نوا پلیر")
+            .setTitle("باز کردن آوا پلیر")
             .setSubtitle("اثر انگشت را روی حسگر بگذارید")
             .setNegativeButtonText("استفاده از رمز")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
@@ -256,7 +256,7 @@ fun AppLockScreen(
             Spacer(Modifier.height(16.dp))
 
             Text(
-                text = "نوا پلیر",
+                text = "آوا پلیر",
                 style = MaterialTheme.typography.headlineSmall,
                 color = Color.White,
                 fontWeight = FontWeight.Bold

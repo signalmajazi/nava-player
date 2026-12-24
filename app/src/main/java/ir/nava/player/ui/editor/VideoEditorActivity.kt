@@ -1329,7 +1329,7 @@ private fun VideoEditorScreen(
                                     OutlinedTextField(
                                         value = caption,
                                         onValueChange = { caption = it.take(120) },
-                                        placeholder = { Text("مثلاً: نوا پلیر") },
+                                        placeholder = { Text("مثلاً: آوا پلیر") },
                                         singleLine = true,
                                         shape = RoundedCornerShape(12.dp),
                                         trailingIcon = {

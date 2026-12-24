@@ -19,7 +19,7 @@ class PlaybackTileService : TileService() {
     override fun onStartListening() {
         super.onStartListening()
         qsTile?.apply {
-            label = "نوا پلیر"
+            label = "آوا پلیر"
             state = Tile.STATE_INACTIVE
             icon = Icon.createWithResource(this@PlaybackTileService, R.drawable.ic_tile_play)
             updateTile()
