@@ -6,4 +6,5 @@
 - دیتابیس `ava_player` (کاربر `ava_app`)؛ جدول `settings` (کلید/مقدار) و `admins`. فایل `config.php` فقط روی سرور است.
 - مقداردهی اولیه: کلید عمومی مایکت، محصول `avapro` و توکن اختصاصی مایکت ذخیره شده‌اند؛ فروشگاه فعال فعلاً `none` و مایکت/بازار غیرفعال‌اند.
 - DNS لازم: رکورد A برای `ava` و `panelava` به `87.248.156.41` (هنوز resolve نمی‌شوند). SSL و پیامک را خود کاربر فعال می‌کند.
-- آپلود FTP و تأیید رسید خرید هنوز پیاده‌سازی نشده‌اند.
+- API حساب: `/api/auth/request-code`, `/api/auth/verify-code`, `/api/auth/logout`, `/api/me`, `/api/me/update`, `/api/me/delete`, `/api/plans`, `/api/subscription/history`, `/api/subscription/redeem`, `/api/subscription/verify`؛ جدول‌های `users`, `sessions`, `otp_codes`, `subscriptions`, `purchases`, `redeem_codes` (فایل `server/ava-player/schema.sql`).
+- آپلود FTP و تأیید رسید خرید: مسیر `/api/subscription/verify` آماده است ولی SDK پرداخت داخل برنامه و استور هنوز فعال نیستند؛ SSL روی دامنه‌ها هنوز نصب نیست (فقط پورت ۸۰) و برنامه با https به `ava.signalmajazi.ir` وصل می‌شود.
