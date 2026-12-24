@@ -26,5 +26,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "NavaPlayer"
+rootProject.name = "AVA"
 include(":app")

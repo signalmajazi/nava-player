@@ -97,7 +97,7 @@ const GROUPS = [
         'title' => 'برنامه',
         'fields' => [
             ['app_min_version', 'حداقل نسخهٔ مجاز (versionCode)', 'text', '0'],
-            ['app_update_url', 'آدرس نسخهٔ جدید', 'text', 'https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk'],
+            ['app_update_url', 'آدرس نسخهٔ جدید', 'text', 'https://github.com/signalmajazi/nava-player/releases/download/latest/ava.apk'],
             ['app_notice_enabled', 'نمایش پیام همگانی', 'bool'],
             ['app_notice', 'متن پیام همگانی', 'textarea'],
             ['support_email', 'ایمیل پشتیبانی', 'text'],

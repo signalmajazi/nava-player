@@ -5,13 +5,13 @@
 - نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.22.0 / versionCode 45).
 - نام نمایشی از ۲٫۱۸٫۰: «آوا پلیر / AVA Player»؛ آیکون‌ها از `tools/make-icons.py <source.png>` ساخته می‌شوند (لایه‌های تطبیقی، گرد، تک‌رنگ و آیکون ۵۱۲ فروشگاه).
 - امضا با کلید ثابت در `signing/nava-release.p12` و `keystore.properties` تا نسخه‌ها روی هم نصب شوند.
-- Release با تگ `latest` و تنها فایل `nava-player.apk`؛ لینک مستقیم:
-  https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
+- Release با تگ `latest` و تنها فایل `ava.apk`؛ لینک مستقیم:
+  https://github.com/signalmajazi/nava-player/releases/download/latest/ava.apk
 - APK در فضای پروژه/سرور ذخیره نمی‌شود؛ فقط لینک دانلود داده می‌شود.
 - ورک‌فلو آرتیفکت‌ها و اجراهای قدیمی را پاک می‌کند تا فقط آخرین بیلد بماند.
 - خطای کامپایل از annotations چک‌ران خوانده می‌شود (لاگ Actions دسترسی ادمین می‌خواهد).
 - Media3 1.5.1: `MediaLibrarySession` و `LibraryParams` کلاس تودرتوی `MediaLibraryService` هستند (`androidx.media3.session.MediaLibraryService.MediaLibrarySession` / `.LibraryParams`).
-- مخزن گیت‌هاب به `signalmajazi/nava-player` تغییر مسیر می‌دهد (لینک‌های `hadinet1400` هنوز کار می‌کنند).
+- مخزن گیت‌هاب `signalmajazi/nava-player` است (لینک `hadinet1400` به آن ریدایرکت می‌شود).
 - هشدار امنیتی: `keystore.properties` و `signing/nava-release.p12` در مخزن عمومی و تاریخچهٔ گیت هستند (از commit 61e1ed2)؛ `allowBackup=true` و بکاپ همهٔ SharedPreferences (شامل کلید AI)؛ `usesCleartextTraffic=true` (برای DLNA/لینک‌ها)؛ release بدون R8/minify.
 
 - Media3 1.5.1: `SonicAudioProcessor.setPitch` مقدار برنمی‌گرداند؛ `Composition.Builder` متد `addSequence` ندارد و باید لیست sequenceها به سازنده داده شود. افکت‌های `Contrast` و `RgbAdjustment` در 1.5.1 موجودند.

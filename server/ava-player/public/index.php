@@ -325,6 +325,19 @@ function verify_signed_payload(string $token, string $publicKeyPem): ?array {
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 
+if ($path === '/' && $method === 'GET') {
+    header('Content-Type: text/html; charset=utf-8');
+    echo '<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<title>آوا پلیر · AVA API</title>'
+        . '<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;'
+        . 'font-family:Tahoma,sans-serif;background:#0b0d12;color:#e8eaf0;text-align:center}'
+        . 'main{max-width:420px;padding:28px}a{color:#6c9cff}</style></head><body><main>'
+        . '<h1>آوا پلیر</h1><p>سرویس API فعال است.</p>'
+        . '<p><a href="/api/health">/api/health</a></p></main></body></html>';
+    exit;
+}
+
 if ($path === '/api/config' && $method === 'GET') {
     $s = settings();
     $on = fn(string $k): bool => ($s[$k] ?? '0') === '1';

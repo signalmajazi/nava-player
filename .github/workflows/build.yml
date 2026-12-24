@@ -51,19 +51,19 @@ jobs:
           apk=$(find app/build/outputs/apk -name '*.apk' | head -1)
           echo "selected: $apk"
           test -n "$apk"
-          cp "$apk" dist/nava-player.apk
+          cp "$apk" dist/ava.apk
           ls -lh dist
 
       - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: nava-player-release
-          path: dist/nava-player.apk
+          name: ava-release
+          path: dist/ava.apk
           if-no-files-found: error
           retention-days: 1
 
       # Direct download link that works without signing in:
-      # https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
+      # https://github.com/signalmajazi/nava-player/releases/download/latest/ava.apk
       - name: Publish latest release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
@@ -73,10 +73,10 @@ jobs:
           body: |
             نسخهٔ نصب‌شدنی و امضاشدهٔ آوا پلیر.
 
-            دانلود مستقیم: https://github.com/hadinet1400/nava-player/releases/download/latest/nava-player.apk
+            دانلود مستقیم: https://github.com/signalmajazi/nava-player/releases/download/latest/ava.apk
 
             همهٔ نسخه‌ها با یک کلید ثابت امضا می‌شوند، پس نسخهٔ جدید روی نسخهٔ قبلی نصب می‌شود و اطلاعات برنامه حفظ می‌ماند.
-          files: dist/nava-player.apk
+          files: dist/ava.apk
           make_latest: true
           overwrite_files: true
 
