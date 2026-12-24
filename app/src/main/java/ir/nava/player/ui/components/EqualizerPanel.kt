@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.AlertDialog
@@ -132,7 +133,10 @@ fun EqualizerPanel(modifier: Modifier = Modifier, showHeader: Boolean = true) {
             val fresh = EqualizerController.snapshot()
             if (fresh.available && snapshot.available &&
                 (fresh.autoGenre != snapshot.autoGenre ||
-                    fresh.autoPresetName != snapshot.autoPresetName)
+                    fresh.autoPresetName != snapshot.autoPresetName ||
+                    fresh.currentTrackId != snapshot.currentTrackId ||
+                    fresh.trackPresetIndex != snapshot.trackPresetIndex ||
+                    fresh.presetIndex != snapshot.presetIndex)
             ) {
                 refresh()
             }
@@ -251,6 +255,63 @@ fun EqualizerPanel(modifier: Modifier = Modifier, showHeader: Boolean = true) {
                     refresh()
                 }
             )
+        }
+
+        // ---- preset saved for this exact song ----
+        val trackId = snapshot.currentTrackId
+        if (trackId != null && snapshot.presetNames.isNotEmpty()) {
+            val savedPreset = snapshot.trackPresetIndex
+            val savedName = savedPreset?.let { snapshot.presetNames.getOrNull(it) }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Bookmark,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "پریست مخصوص همین آهنگ",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (savedName != null) {
+                            "برای «${snapshot.currentTrackTitle.ifBlank { "این آهنگ" }}» پریست ${savedName} ذخیره شده و هر بار پخش شود اعمال می‌شود."
+                        } else {
+                            "پریست انتخاب‌شده را برای همین آهنگ ذخیره کن تا هر بار با پخش آن اعمال شود."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (savedPreset != null) {
+                    TextButton(onClick = {
+                        EqualizerController.setTrackPreset(trackId, null)
+                        refresh()
+                    }) { Text("برداشتن") }
+                } else {
+                    TextButton(
+                        onClick = {
+                            if (presetIndex >= 0) {
+                                EqualizerController.setTrackPreset(trackId, presetIndex)
+                                refresh()
+                            }
+                        },
+                        enabled = presetIndex >= 0
+                    ) { Text("ذخیره") }
+                }
+            }
         }
 
         // ---- ready-made presets ----

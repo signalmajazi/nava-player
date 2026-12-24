@@ -96,6 +96,9 @@ fun HomeScreen(
     val history = remember(tracks, historyIds) { library.historyTracks().take(10) }
     val favTracks = remember(tracks, favorites) { library.favoriteTracks().take(5) }
     val recentVideos = remember(videos) { videos.take(8) }
+    val playCounts by library.playCounts.collectAsState()
+    val mostPlayed = remember(tracks, playCounts) { library.mostPlayedTracks(6) }
+    val newestTracks = remember(tracks) { library.newestTracks(6) }
 
     var optionsTrack by remember { mutableStateOf<AudioTrack?>(null) }
     var showCreatePlaylist by remember { mutableStateOf(false) }
@@ -425,6 +428,64 @@ fun HomeScreen(
                     isPlaying = playerState.isPlaying,
                     onClick = {
                         player.playTracks(favTracks, index)
+                        onOpenPlayer()
+                    },
+                    onLongClick = { optionsTrack = track },
+                    onMore = { optionsTrack = track },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+        }
+
+        if (newestTracks.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "تازه‌افزوده‌شده",
+                    action = "پخش همه",
+                    onAction = {
+                        player.playTracks(newestTracks, 0)
+                        onOpenPlayer()
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+            }
+            itemsIndexed(newestTracks, key = { _, t -> "new_${t.id}" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isFavorite = favorites.contains(track.id),
+                    isCurrent = playerState.mediaId == track.id.toString(),
+                    isPlaying = playerState.isPlaying,
+                    onClick = {
+                        player.playTracks(newestTracks, index)
+                        onOpenPlayer()
+                    },
+                    onLongClick = { optionsTrack = track },
+                    onMore = { optionsTrack = track },
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+            }
+        }
+
+        if (mostPlayed.isNotEmpty()) {
+            item {
+                SectionHeader(
+                    title = "بیشترین پخش",
+                    action = "پخش همه",
+                    onAction = {
+                        player.playTracks(mostPlayed, 0)
+                        onOpenPlayer()
+                    },
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                )
+            }
+            itemsIndexed(mostPlayed, key = { _, t -> "most_${t.id}" }) { index, track ->
+                TrackRow(
+                    track = track,
+                    isFavorite = favorites.contains(track.id),
+                    isCurrent = playerState.mediaId == track.id.toString(),
+                    isPlaying = playerState.isPlaying,
+                    onClick = {
+                        player.playTracks(mostPlayed, index)
                         onOpenPlayer()
                     },
                     onLongClick = { optionsTrack = track },

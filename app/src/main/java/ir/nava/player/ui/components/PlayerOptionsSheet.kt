@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
@@ -103,6 +104,7 @@ fun PlayerOptionsSheet(
     var coverVersion by remember { mutableStateOf(0) }
     var showLyrics by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
+    var showAb by remember { mutableStateOf(false) }
     var marksVersion by remember { mutableStateOf(0) }
 
     val deleteMedia = rememberMediaDeleter { removed ->
@@ -317,6 +319,7 @@ fun PlayerOptionsSheet(
             OptionRow(Icons.Filled.Schedule, "زمان‌سنج خواب") { onOpenSleep() }
             OptionRow(Icons.Filled.Speed, "سرعت پخش") { onOpenSpeed() }
             OptionRow(Icons.Filled.Tune, "اکولایزر") { onOpenEq() }
+            OptionRow(Icons.Filled.Repeat, "تکرار A-B") { showAb = true }
 
             if (track != null) {
                 OptionRow(Icons.Filled.Lyrics, "متن آهنگ") {
@@ -372,6 +375,48 @@ fun PlayerOptionsSheet(
                 )
             }
         }
+    }
+
+    if (showAb) {
+        val ab by player.abRepeat.collectAsState()
+        AlertDialog(
+            onDismissRequest = { showAb = false },
+            title = { Text("تکرار A-B") },
+            text = {
+                Column {
+                    Text(
+                        text = "با تعیین نقطهٔ A و بعد نقطهٔ B، پلیر همین بخش را پشت‌سرهم تکرار می‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = when {
+                            ab.active -> "تکرار از ${ir.nava.player.util.formatDuration(ab.a ?: 0L)} تا ${ir.nava.player.util.formatDuration(ab.b ?: 0L)}"
+                            ab.started -> "نقطهٔ A: ${ir.nava.player.util.formatDuration(ab.a ?: 0L)} — حالا نقطهٔ B را بگذار"
+                            else -> "هنوز نقطه‌ای تعیین نشده"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (!ab.started) {
+                        TextButton(onClick = { player.setAbStart() }) { Text("تعیین نقطهٔ A از اینجا") }
+                    } else if (!ab.active) {
+                        TextButton(onClick = { player.setAbEnd() }) { Text("تعیین نقطهٔ B از اینجا") }
+                    }
+                    if (ab.started) {
+                        TextButton(onClick = {
+                            player.clearAbRepeat()
+                            showAb = false
+                        }) { Text("پاک کردن A-B", color = MaterialTheme.colorScheme.error) }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showAb = false }) { Text("بستن") }
+            }
+        )
     }
 
     if (showMarks && track != null) {

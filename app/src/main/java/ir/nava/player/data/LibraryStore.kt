@@ -117,6 +117,68 @@ class LibraryStore(context: Context) {
         list.add(0, id)
         while (list.size > 40) list.removeAt(list.lastIndex)
         prefs.edit().putString(KEY_HISTORY, list.joinToString(",")).apply()
+        bumpPlayCount(id)
+    }
+
+    // ---------- play statistics (smart playlists) ----------
+
+    /** How many times each song has been started. */
+    fun playCounts(): Map<Long, Int> {
+        val raw = prefs.getString(KEY_PLAY_COUNTS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().mapNotNull { key ->
+                val id = key.toLongOrNull() ?: return@mapNotNull null
+                id to obj.optInt(key, 0)
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun bumpPlayCount(id: Long) {
+        val counts = playCounts().toMutableMap()
+        counts[id] = (counts[id] ?: 0) + 1
+        val obj = JSONObject()
+        counts.forEach { (trackId, count) -> obj.put(trackId.toString(), count) }
+        prefs.edit().putString(KEY_PLAY_COUNTS, obj.toString()).apply()
+    }
+
+    /** Most played songs first. Songs never played are left out. */
+    fun mostPlayedIds(limit: Int = 60): List<Long> =
+        playCounts().entries
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { it.key }
+
+    /** Play counts for the songs that have been played at least once. */
+    fun playCount(id: Long): Int = playCounts()[id] ?: 0
+
+    fun resetPlayCounts() {
+        prefs.edit().remove(KEY_PLAY_COUNTS).apply()
+    }
+
+    // ---------- per-song equalizer preset ----------
+
+    /** A preset chosen for one specific song, remembered across sessions. */
+    fun trackEqPresets(): Map<Long, Int> {
+        val raw = prefs.getString(KEY_TRACK_EQ_PRESETS, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().mapNotNull { key ->
+                val id = key.toLongOrNull() ?: return@mapNotNull null
+                if (!obj.has(key)) return@mapNotNull null
+                id to obj.optInt(key, -1)
+            }.filter { it.second >= 0 }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    fun trackEqPreset(trackId: Long): Int? = trackEqPresets()[trackId]
+
+    fun setTrackEqPreset(trackId: Long, preset: Int?) {
+        val map = trackEqPresets().toMutableMap()
+        if (preset == null || preset < 0) map.remove(trackId) else map[trackId] = preset
+        val obj = JSONObject()
+        map.forEach { (id, index) -> obj.put(id.toString(), index) }
+        prefs.edit().putString(KEY_TRACK_EQ_PRESETS, obj.toString()).apply()
     }
 
     fun clearHistory() {
@@ -284,6 +346,28 @@ class LibraryStore(context: Context) {
 
     fun setCustomLyrics(trackId: Long, text: String?) {
         val file = java.io.File(lyricsDir(), "lyric_$trackId.txt")
+        if (text.isNullOrBlank()) {
+            runCatching { file.delete() }
+            // A translation without its original text is useless.
+            runCatching {
+                java.io.File(lyricsDir(), "lyric_${trackId}_translation.txt").delete()
+            }
+        } else {
+            runCatching { file.writeText(text.trim(), Charsets.UTF_8) }
+        }
+    }
+
+    /** Translation of a song's lyrics, kept apart so the original stays. */
+    fun translatedLyrics(trackId: Long): String? {
+        val file = java.io.File(lyricsDir(), "lyric_${trackId}_translation.txt")
+        if (!file.exists()) return null
+        return runCatching { file.readText(Charsets.UTF_8) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun setTranslatedLyrics(trackId: Long, text: String?) {
+        val file = java.io.File(lyricsDir(), "lyric_${trackId}_translation.txt")
         if (text.isNullOrBlank()) {
             runCatching { file.delete() }
         } else {
@@ -643,5 +727,7 @@ class LibraryStore(context: Context) {
         private const val KEY_EQ_AUTO = "eq_auto_preset"
         private const val KEY_EQ_CUSTOM = "eq_custom_presets"
         private const val KEY_EQ_CUSTOM_ACTIVE = "eq_custom_active"
+        private const val KEY_PLAY_COUNTS = "play_counts"
+        private const val KEY_TRACK_EQ_PRESETS = "track_eq_presets"
     }
 }

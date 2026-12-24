@@ -103,7 +103,11 @@ class PlaybackService : MediaLibraryService() {
                 val mediaId = mediaItem?.mediaId
                 if (mediaId != eqTrackMediaId) {
                     eqTrackMediaId = mediaId
-                    EqualizerController.onTrackChanged(mediaItem?.mediaMetadata?.extras?.getString("genre"))
+                    EqualizerController.onTrackChanged(
+                        mediaItem?.mediaMetadata?.extras?.getString("genre"),
+                        mediaItem?.mediaId?.toLongOrNull(),
+                        mediaItem?.mediaMetadata?.title?.toString()
+                    )
                 }
                 if (store.crossfadeEnabled) {
                     exo.volume = 0f

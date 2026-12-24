@@ -10,6 +10,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
@@ -501,6 +502,7 @@ fun MiniPlayer(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onClose: () -> Unit,
+    onPrevious: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (!state.hasMedia) return
@@ -508,27 +510,50 @@ fun MiniPlayer(
         (positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
 
-    // Swipe the bar down to dismiss it, like a notification.
+    // Swipe gestures on the bar, like KM Player / MX Player:
+    // down hides it, up opens the full player, left/right go to the next /
+    // previous song.
+    var dragX by remember { mutableFloatStateOf(0f) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    val settled by animateFloatAsState(dragY, label = "miniDrag")
-    val dismissThreshold = with(LocalDensity.current) { 56.dp.toPx() }
+    val settledX by animateFloatAsState(dragX, label = "miniDragX")
+    val settledY by animateFloatAsState(dragY, label = "miniDragY")
+    val swipeThreshold = with(LocalDensity.current) { 56.dp.toPx() }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp)
-            .offset { IntOffset(0, settled.roundToInt()) }
-            .graphicsLayer { alpha = 1f - (settled / (dismissThreshold * 3f)).coerceIn(0f, 0.5f) }
+            .offset { IntOffset(settledX.roundToInt(), settledY.roundToInt()) }
+            .graphicsLayer {
+                val fadeY = (kotlin.math.abs(settledY) / (swipeThreshold * 3f)).coerceIn(0f, 0.5f)
+                val fadeX = (kotlin.math.abs(settledX) / (swipeThreshold * 6f)).coerceIn(0f, 0.35f)
+                alpha = 1f - fadeY - fadeX
+            }
             .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { change, amount ->
+                detectDragGestures(
+                    onDrag = { change, amount ->
                         change.consume()
-                        dragY = (dragY + amount).coerceAtLeast(0f)
+                        dragX += amount.x
+                        dragY += amount.y
                     },
                     onDragEnd = {
-                        if (dragY > dismissThreshold) onClose() else dragY = 0f
+                        val dx = dragX
+                        val dy = dragY
+                        dragX = 0f
+                        dragY = 0f
+                        when {
+                            kotlin.math.abs(dx) > swipeThreshold -> {
+                                // Finger moving toward the left means "next".
+                                if (dx < 0f) onNext() else onPrevious()
+                            }
+                            dy < -swipeThreshold -> onExpand()
+                            dy > swipeThreshold -> onClose()
+                        }
                     },
-                    onDragCancel = { dragY = 0f }
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                    }
                 )
             }
             .clip(RoundedCornerShape(18.dp))

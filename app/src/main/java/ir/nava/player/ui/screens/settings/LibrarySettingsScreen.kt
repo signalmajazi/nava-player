@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -64,6 +65,7 @@ fun LibrarySettingsScreen(
     val favorites by library.favorites.collectAsState()
     val playlists by library.playlists.collectAsState()
     val links by library.links.collectAsState()
+    val playCounts by library.playCounts.collectAsState()
 
     var confirmHistory by remember { mutableStateOf(false) }
     var confirmLinks by remember { mutableStateOf(false) }
@@ -214,6 +216,14 @@ fun LibrarySettingsScreen(
                 subtitle = "لیست «ادامه شنیدن» در صفحهٔ خانه خالی می‌شود",
                 danger = true,
                 onClick = { confirmHistory = true }
+            )
+            ActionTile(
+                icon = Icons.Filled.RestartAlt,
+                title = "پاک کردن شمارش «بیشترین پخش»",
+                subtitle = "بخش بیشترین پخش در صفحهٔ خانه از نو حساب می‌شود",
+                danger = true,
+                enabled = playCounts.isNotEmpty(),
+                onClick = { library.resetPlayCounts() }
             )
             ActionTile(
                 icon = Icons.Filled.Link,

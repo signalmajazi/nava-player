@@ -53,6 +53,9 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _history = MutableStateFlow<List<Long>>(emptyList())
     val history: StateFlow<List<Long>> = _history.asStateFlow()
 
+    private val _playCounts = MutableStateFlow<Map<Long, Int>>(emptyMap())
+    val playCounts: StateFlow<Map<Long, Int>> = _playCounts.asStateFlow()
+
     private val _themeMode = MutableStateFlow(store.themeMode)
     val themeMode: StateFlow<Int> = _themeMode.asStateFlow()
 
@@ -73,6 +76,21 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         reloadUserData()
+        viewModelScope.launch {
+            playedTick.collect { reloadUserData() }
+        }
+    }
+
+    companion object {
+        /**
+         * Bumped by the player whenever a song starts, so the "ادامه شنیدن"
+         * row and smart playlists refresh without reopening the app.
+         */
+        val playedTick = MutableStateFlow(0)
+
+        fun notifyPlayed() {
+            playedTick.value = playedTick.value + 1
+        }
     }
 
     fun refresh() {
@@ -98,6 +116,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         _favorites.value = store.favorites()
         _playlists.value = store.playlists()
         _history.value = store.history()
+        _playCounts.value = store.playCounts()
         _links.value = store.recentLinks()
         _linkPlaylists.value = store.linkPlaylists()
         _sortOrder.value = store.trackSortOrder
@@ -169,6 +188,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun clearHistory() {
         store.clearHistory()
         _history.value = store.history()
+    }
+
+    /** Clears the «بیشترین پخش» numbers without touching the play history. */
+    fun resetPlayCounts() {
+        store.resetPlayCounts()
+        _playCounts.value = store.playCounts()
     }
 
     fun removeFromHistory(trackId: Long) {
@@ -251,6 +276,13 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         store.setCustomLyrics(trackId, text)
     }
 
+    /** The saved translation of the song's lyrics, shown under each line. */
+    fun translatedLyricsFor(track: AudioTrack): String? = store.translatedLyrics(track.id)
+
+    fun saveTranslatedLyrics(trackId: Long, text: String?) {
+        store.setTranslatedLyrics(trackId, text)
+    }
+
     // ---------- hidden tracks ----------
 
     fun hiddenTracks(): List<AudioTrack> {
@@ -294,6 +326,20 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         val map = _tracks.value.associateBy { it.id }
         return _history.value.mapNotNull { map[it] }
     }
+
+    /** Songs sorted by how many times they were played. */
+    fun mostPlayedTracks(limit: Int = 10): List<AudioTrack> {
+        val map = _tracks.value.associateBy { it.id }
+        return _playCounts.value.entries
+            .sortedWith(compareByDescending<Map.Entry<Long, Int>> { it.value }
+                .thenBy { it.key })
+            .mapNotNull { map[it.key] }
+            .take(limit)
+    }
+
+    /** Songs added to the phone most recently. */
+    fun newestTracks(limit: Int = 10): List<AudioTrack> =
+        _tracks.value.sortedByDescending { it.dateAdded }.take(limit)
 
     fun playlistTracks(playlist: Playlist): List<AudioTrack> {
         val map = _tracks.value.associateBy { it.id }

@@ -2,7 +2,7 @@
 
 - اپ اندروید نیتیو: Kotlin + Jetpack Compose + Media3/ExoPlayer، بسته `ir.nava.player`، minSdk 26، targetSdk 35.
 - بیلد فقط روی GitHub Actions (`main`)؛ کانتینر محلی بیلد سنگین نمی‌گیرد.
-- نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.18.0 / versionCode 41).
+- نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.19.0 / versionCode 42).
 - نام نمایشی از ۲٫۱۸٫۰: «آوا پلیر / AVA Player»؛ آیکون‌ها از `tools/make-icons.py <source.png>` ساخته می‌شوند (لایه‌های تطبیقی، گرد، تک‌رنگ و آیکون ۵۱۲ فروشگاه).
 - امضا با کلید ثابت در `signing/nava-release.p12` و `keystore.properties` تا نسخه‌ها روی هم نصب شوند.
 - Release با تگ `latest` و تنها فایل `nava-player.apk`؛ لینک مستقیم:

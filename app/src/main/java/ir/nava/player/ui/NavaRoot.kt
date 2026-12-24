@@ -235,7 +235,8 @@ fun NavaRoot(
                                 },
                                 onPlayPause = { player.togglePlayPause() },
                                 onNext = { player.next() },
-                                onClose = { player.hideMiniPlayer() }
+                                onClose = { player.hideMiniPlayer() },
+                                onPrevious = { player.previous() }
                             )
                         }
                     }

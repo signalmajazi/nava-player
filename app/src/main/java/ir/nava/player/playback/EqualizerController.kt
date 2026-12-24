@@ -36,7 +36,10 @@ object EqualizerController {
         val autoGenre: String = "",
         val autoPresetName: String? = null,
         val customPresets: List<String> = emptyList(),
-        val activeCustomIndex: Int = -1
+        val activeCustomIndex: Int = -1,
+        val currentTrackId: Long? = null,
+        val trackPresetIndex: Int? = null,
+        val currentTrackTitle: String = ""
     )
 
     data class CustomPreset(val name: String, val bands: List<Pair<Short, Short>>)
@@ -49,6 +52,9 @@ object EqualizerController {
     private var player: ExoPlayer? = null
     private var analyticsListener: AnalyticsListener? = null
     private var currentGenre: String? = null
+    /** Track whose sound is playing now, used for the per-song preset. */
+    private var currentTrack: Long? = null
+    private var currentTitle: String = ""
     /** True once the user picked a preset or moved a band for the current track. */
     private var manualOverride = false
 
@@ -234,10 +240,52 @@ object EqualizerController {
      * track tags; when automatic mode is on the matching preset is selected.
      * A manual pick stays until the next track starts.
      */
-    fun onTrackChanged(genre: String?) {
+    fun onTrackChanged(genre: String?, trackId: Long? = null, title: String? = null) {
         currentGenre = genre?.trim()?.takeIf { it.isNotEmpty() }
+        currentTrack = trackId
+        currentTitle = title.orEmpty()
         manualOverride = false
+        // A preset saved for this exact song wins over the genre preset.
+        val perTrack = trackId?.let { store?.trackEqPreset(it) }
+        val eq = equalizer
+        if (perTrack != null && eq != null) {
+            runCatching {
+                if (perTrack in 0 until eq.numberOfPresets.toInt()) {
+                    applyTrackPreset(eq, perTrack)
+                    return
+                }
+            }
+        }
         applyAutoPreset()
+    }
+
+    private fun applyTrackPreset(eq: Equalizer, index: Int) {
+        val prefs = store ?: return
+        runCatching {
+            manualOverride = true
+            prefs.equalizerPreset = index
+            prefs.equalizerCustomActive = -1
+            eq.usePreset(index.toShort())
+            persistBands(eq)
+        }
+    }
+
+    /** Saves (or clears, with null) the preset remembered for one song. */
+    fun setTrackPreset(trackId: Long, presetIndex: Int?) {
+        val prefs = store ?: return
+        prefs.setTrackEqPreset(trackId, presetIndex)
+        // Apply right away when that song is the one playing.
+        if (trackId == currentTrack) {
+            val eq = equalizer
+            if (presetIndex != null && eq != null &&
+                presetIndex in 0 until eq.numberOfPresets.toInt()
+            ) {
+                applyTrackPreset(eq, presetIndex)
+            } else if (presetIndex == null) {
+                manualOverride = false
+                applyAutoPreset()
+            }
+        }
     }
 
     fun setAutoPresetEnabled(enabled: Boolean) {
@@ -384,7 +432,10 @@ object EqualizerController {
                 autoEnabled = prefs?.equalizerAutoPreset ?: true,
                 autoGenre = currentGenre.orEmpty(),
                 customPresets = customNames,
-                activeCustomIndex = prefs?.equalizerCustomActive ?: -1
+                activeCustomIndex = prefs?.equalizerCustomActive ?: -1,
+                currentTrackId = currentTrack,
+                trackPresetIndex = currentTrack?.let { prefs?.trackEqPreset(it) },
+                currentTrackTitle = currentTitle
             )
         }
         return runCatching {
@@ -420,7 +471,10 @@ object EqualizerController {
                 autoGenre = currentGenre.orEmpty(),
                 autoPresetName = if (autoIndex >= 0) presets.getOrNull(autoIndex) else null,
                 customPresets = customNames,
-                activeCustomIndex = prefs?.equalizerCustomActive ?: -1
+                activeCustomIndex = prefs?.equalizerCustomActive ?: -1,
+                currentTrackId = currentTrack,
+                trackPresetIndex = currentTrack?.let { prefs?.trackEqPreset(it) },
+                currentTrackTitle = currentTitle
             )
         }.getOrElse { EqState(available = false, enabled = prefs?.equalizerEnabled ?: false) }
     }

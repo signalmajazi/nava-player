@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.Lyrics
 import androidx.compose.material3.AlertDialog
@@ -83,6 +84,7 @@ fun LyricsHost(
 
     var loading by remember { mutableStateOf(true) }
     var custom by remember(track.id) { mutableStateOf(library.lyricsFor(track)) }
+    var translation by remember(track.id) { mutableStateOf(library.translatedLyricsFor(track)) }
     var embedded by remember(track.id) { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -109,6 +111,11 @@ fun LyricsHost(
     val shown = custom ?: embedded
     val lines = remember(shown) { shown?.let { parseLyrics(it) }.orEmpty() }
     val synced = lines.any { it.timeMs != null }
+    // Translation lines sit under the matching original line, so both stay
+    // readable at the same time.
+    val translatedLines = remember(translation) {
+        translation?.let { text -> parseLyrics(text).map { it.text } }.orEmpty()
+    }
 
     // Position of the song that is actually playing, for LRC highlighting.
     var position by remember { mutableLongStateOf(0L) }
@@ -143,7 +150,9 @@ fun LyricsHost(
             message = "خواندن فایل ممکن نشد"
         } else {
             library.saveLyrics(track.id, text)
+            library.saveTranslatedLyrics(track.id, null)
             custom = library.lyricsFor(track)
+            translation = null
             message = "متن از فایل اضافه شد"
         }
     }
@@ -207,7 +216,7 @@ fun LyricsHost(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LyricAction(
                     icon = Icons.Filled.Edit,
-                    label = if (shown == null) "نوشتن متن" else "ویرایش",
+                    label = if (shown == null) "نوشتن" else "ویرایش",
                     modifier = Modifier.weight(1f),
                     onClick = { openEditor(shown.orEmpty()) }
                 )
@@ -216,6 +225,42 @@ fun LyricsHost(
                     label = "از فایل",
                     modifier = Modifier.weight(1f),
                     onClick = { importer.launch(arrayOf("text/plain", "*/*")) }
+                )
+                LyricAction(
+                    icon = Icons.Filled.CloudDownload,
+                    label = "از اینترنت",
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        busy = true
+                        message = "در حال جست‌وجوی متن…"
+                        scope.launch {
+                            val result = runCatching {
+                                ir.nava.player.data.OnlineLyrics.fetch(
+                                    title = track.title,
+                                    artist = track.artist,
+                                    album = track.album,
+                                    durationMs = track.durationMs
+                                )
+                            }
+                            busy = false
+                            result.onSuccess { found ->
+                                if (found == null) {
+                                    message = "متنی برای این آهنگ در اینترنت پیدا نشد"
+                                } else {
+                                    library.saveLyrics(track.id, found.text)
+                                    library.saveTranslatedLyrics(track.id, null)
+                                    custom = library.lyricsFor(track)
+                                    translation = null
+                                    message = if (found.synced) {
+                                        "متن هم‌خوان از ${found.source} اضافه شد"
+                                    } else {
+                                        "متن از ${found.source} اضافه شد (بدون زمان‌بندی هم‌خوانی)"
+                                    }
+                                }
+                            }.onFailure { message = "جست‌وجوی متن ناموفق بود" }
+                        }
+                    }
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -236,6 +281,10 @@ fun LyricsHost(
                     enabled = !shown.isNullOrBlank() && !busy,
                     modifier = Modifier.weight(1f),
                     onClick = {
+                        if (!translation.isNullOrBlank()) {
+                            message = "ترجمهٔ ذخیره‌شده زیر متن اصلی نشان داده می‌شود"
+                            return@LyricAction
+                        }
                         if (!AiTranslator.isConfigured(context)) {
                             message = "کلید هوش مصنوعی را در تنظیمات بگذار"
                             return@LyricAction
@@ -248,9 +297,9 @@ fun LyricsHost(
                             }
                             busy = false
                             result.onSuccess { translated ->
-                                library.saveLyrics(track.id, translated)
-                                custom = library.lyricsFor(track)
-                                message = "ترجمه ذخیره شد"
+                                library.saveTranslatedLyrics(track.id, translated)
+                                translation = library.translatedLyricsFor(track)
+                                message = "ترجمه زیر متن اصلی نشان داده می‌شود"
                             }.onFailure { message = it.message ?: "ترجمه ناموفق بود" }
                         }
                     }
@@ -269,7 +318,8 @@ fun LyricsHost(
                         message = "در حال آماده‌سازی دوبله…"
                         scope.launch {
                             val result = runCatching {
-                                AiTranslator.translateText(context, shown.orEmpty(), store.aiTargetLanguage)
+                                if (!translation.isNullOrBlank() && shown != null) translation!!
+                                else AiTranslator.translateText(context, shown.orEmpty(), store.aiTargetLanguage)
                             }
                             busy = false
                             result.onSuccess { translated ->
@@ -370,8 +420,18 @@ fun LyricsHost(
                                     else -> MaterialTheme.colorScheme.onSurface
                                 },
                                 fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier.padding(vertical = if (synced) 4.dp else 2.dp)
+                                modifier = Modifier.padding(top = if (synced) 4.dp else 2.dp)
                             )
+                            val translated = translatedLines.getOrNull(index).orEmpty()
+                            if (translated.isNotBlank()) {
+                                Text(
+                                    text = translated,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.85f)
+                                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(bottom = if (synced) 4.dp else 2.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -405,7 +465,9 @@ fun LyricsHost(
             confirmButton = {
                 TextButton(onClick = {
                     library.saveLyrics(track.id, draft)
+                    library.saveTranslatedLyrics(track.id, null)
                     custom = library.lyricsFor(track)
+                    translation = null
                     editing = false
                     message = if (draft.isBlank()) "متن حذف شد" else "متن ذخیره شد"
                 }) { Text("ذخیره") }
@@ -430,6 +492,7 @@ fun LyricsHost(
                 TextButton(onClick = {
                     library.saveLyrics(track.id, null)
                     custom = null
+                    translation = null
                     confirmDelete = false
                     message = "متن خودت حذف شد"
                 }) { Text("حذف", color = MaterialTheme.colorScheme.error) }

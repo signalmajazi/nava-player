@@ -8,6 +8,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,6 +160,12 @@ fun PlayerScreen(
     var coverMessage by remember { mutableStateOf<String?>(null) }
     var rememberResume by remember { mutableStateOf(false) }
 
+    // Swipe the cover sideways to go to the next / previous song, like
+    // KM Player and MX Player.
+    var swipeX by remember { mutableFloatStateOf(0f) }
+    val settledSwipeX by animateFloatAsState(swipeX, label = "coverSwipe")
+    val swipeThreshold = with(LocalDensity.current) { 72.dp.toPx() }
+
     LaunchedEffect(coverMessage) {
         if (coverMessage != null) {
             kotlinx.coroutines.delay(2_000)
@@ -279,7 +289,25 @@ fun PlayerScreen(
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .pointerInput(state.mediaId) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { swipeX = 0f },
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                swipeX += amount
+                            },
+                            onDragEnd = {
+                                val dx = swipeX
+                                swipeX = 0f
+                                when {
+                                    dx < -swipeThreshold -> player.next()
+                                    dx > swipeThreshold -> player.previous()
+                                }
+                            },
+                            onDragCancel = { swipeX = 0f }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
                 val side = minOf(maxWidth * layout.coverWidthFraction, maxHeight * 0.96f)
@@ -291,6 +319,12 @@ fun PlayerScreen(
                     playing = state.isPlaying,
                     modifier = Modifier
                         .size(side)
+                        .graphicsLayer {
+                            translationX = settledSwipeX * 0.55f
+                            rotationZ = settledSwipeX * 0.015f
+                            alpha = 1f - (kotlin.math.abs(settledSwipeX) / (swipeThreshold * 4f))
+                                .coerceIn(0f, 0.4f)
+                        }
                         .clickable(enabled = !state.artworkUri.isNullOrBlank()) {
                             showArt = true
                         }

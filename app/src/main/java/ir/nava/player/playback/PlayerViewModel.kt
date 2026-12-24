@@ -24,6 +24,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
+data class AbRepeat(val a: Long? = null, val b: Long? = null) {
+    val active: Boolean get() = a != null && b != null
+    val started: Boolean get() = a != null
+}
+
 data class PlayerUiState(
     val connected: Boolean = false,
     val isPlaying: Boolean = false,
@@ -81,6 +86,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val _miniHidden = MutableStateFlow(false)
     val miniHidden: StateFlow<Boolean> = _miniHidden.asStateFlow()
 
+    // ---------- A-B repeat ----------
+
+    private val _abRepeat = MutableStateFlow(AbRepeat())
+    val abRepeat: StateFlow<AbRepeat> = _abRepeat.asStateFlow()
+
     fun hideMiniPlayer() {
         _miniHidden.value = true
     }
@@ -97,9 +107,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-            mediaItem?.mediaId?.toLongOrNull()?.let { store.recordPlayed(it) }
+            mediaItem?.mediaId?.toLongOrNull()?.let {
+                store.recordPlayed(it)
+                ir.nava.player.ui.LibraryViewModel.notifyPlayed()
+            }
             // A new track brings the bar back so the user can see what plays.
             _miniHidden.value = false
+            _abRepeat.value = AbRepeat()
             refresh(controller)
         }
 
@@ -118,6 +132,20 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(5_000)
                 if (controller?.isPlaying == true) saveCurrentPosition()
+            }
+        }
+        // Jump back to A as soon as the song reaches B, like KM Player's
+        // A-B repeat.
+        viewModelScope.launch {
+            while (isActive) {
+                delay(120)
+                val c = controller ?: continue
+                val ab = _abRepeat.value
+                val a = ab.a
+                val b = ab.b
+                if (a != null && b != null && c.isPlaying && c.currentPosition >= b) {
+                    c.seekTo(a)
+                }
             }
         }
     }
@@ -448,6 +476,26 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeBookmark(trackId: Long, positionMs: Long) {
         store.removeBookmark(trackId, positionMs)
+    }
+
+    // ---------- A-B repeat ----------
+
+    fun setAbStart() {
+        val position = currentPosition()
+        if (position <= 0L) return
+        _abRepeat.value = AbRepeat(a = position, b = null)
+    }
+
+    fun setAbEnd() {
+        val current = _abRepeat.value
+        val a = current.a ?: return
+        val position = currentPosition()
+        if (position <= a + 500L) return
+        _abRepeat.value = current.copy(b = position)
+    }
+
+    fun clearAbRepeat() {
+        _abRepeat.value = AbRepeat()
     }
 
     // ---------- sleep timer ----------
