@@ -129,14 +129,49 @@ const GROUPS = [
             ['name' => 'ssl_note', 'label' => 'یادداشت SSL', 'type' => 'text'],
         ],
     ],
-    'plans' => [
-        'title' => 'پلن‌های اشتراک',
+    'gift' => [
+        'title' => 'هدیهٔ خوش‌آمد',
         'fields' => [
-            ['name' => 'plan_week', 'label' => 'یک هفته (تومان)', 'type' => 'text', 'placeholder' => '0'],
-            ['name' => 'plan_month', 'label' => 'یک ماه (تومان)', 'type' => 'text', 'placeholder' => '0'],
-            ['name' => 'plan_3month', 'label' => 'سه ماه (تومان)', 'type' => 'text', 'placeholder' => '0'],
-            ['name' => 'plan_6month', 'label' => 'شش ماه (تومان)', 'type' => 'text', 'placeholder' => '0'],
-            ['name' => 'plan_year', 'label' => 'یک سال (تومان)', 'type' => 'text', 'placeholder' => '0'],
+            ['name' => 'gift_enabled', 'label' => 'هدیهٔ خوش‌آمد برای کاربران فعال باشد', 'type' => 'bool', 'default' => '1',
+                'hint' => 'وقتی خاموش باشد هیچ هدیه‌ای داده نمی‌شود.'],
+            ['name' => 'gift_amount', 'label' => 'مقدار هدیه', 'type' => 'text', 'default' => '24', 'ltr' => true,
+                'placeholder' => '24'],
+            ['name' => 'gift_unit', 'label' => 'واحد هدیه', 'type' => 'select',
+                'options' => ['hours' => 'ساعت', 'days' => 'روز'], 'default' => 'hours'],
+            ['name' => 'gift_eligibility', 'label' => 'چه کسانی هدیه بگیرند', 'type' => 'select',
+                'options' => [
+                    'new' => 'فقط کاربرانی که بعد از فعال‌سازی ثبت‌نام کنند',
+                    'no_sub' => 'کاربران بدون اشتراک فعال (یک‌بار برای هر کاربر)',
+                    'all' => 'همهٔ کاربران (یک‌بار برای هر کاربر)',
+                ], 'default' => 'no_sub',
+                'hint' => 'هر کاربر فقط یک‌بار هدیه می‌گیرد.'],
+            ['name' => 'gift_popup_enabled', 'label' => 'پنجرهٔ تبریک بعد از دریافت هدیه نمایش داده شود', 'type' => 'bool', 'default' => '1'],
+            ['name' => 'gift_popup_title', 'label' => 'عنوان پنجرهٔ تبریک', 'type' => 'text', 'default' => 'تبریک می‌گیم!'],
+            ['name' => 'gift_popup_text', 'label' => 'متن پنجرهٔ تبریک', 'type' => 'textarea',
+                'hint' => 'اگر خالی باشد متن خودکار بر اساس مقدار هدیه ساخته می‌شود.'],
+            ['name' => 'gift_popup_image', 'label' => 'آدرس تصویر پنجرهٔ تبریک (اختیاری)', 'type' => 'text', 'ltr' => true,
+                'placeholder' => 'https://...'],
+            ['name' => 'gift_popup_link', 'label' => 'لینک دکمهٔ پنجرهٔ تبریک (اختیاری)', 'type' => 'text', 'ltr' => true,
+                'placeholder' => 'https://...'],
+            ['name' => 'gift_popup_link_label', 'label' => 'متن دکمهٔ لینک', 'type' => 'text', 'default' => 'بیشتر بدانید'],
+        ],
+    ],
+    'limits' => [
+        'title' => 'سهمیه‌ها و محدودیت‌ها',
+        'fields' => [
+            ['name' => 'default_max_upload_mb', 'label' => 'حداکثر حجم هر فایل ارسالی (مگابایت)', 'type' => 'text', 'default' => '100', 'ltr' => true,
+                'hint' => 'سقف پیش‌فرض برای کاربران بدون پلن ویژه. هر پلن می‌تواند مقدار خودش را داشته باشد.'],
+            ['name' => 'default_monthly_upload_mb', 'label' => 'سهمیهٔ ماهانهٔ ارسال رسانه (مگابایت)', 'type' => 'text', 'default' => '500', 'ltr' => true,
+                'hint' => '۰ یعنی نامحدود.'],
+            ['name' => 'default_max_devices', 'label' => 'حداکثر تعداد دستگاه هر حساب', 'type' => 'text', 'default' => '2', 'ltr' => true,
+                'hint' => '۰ یعنی نامحدود.'],
+            ['name' => 'default_ai_quota', 'label' => 'سهمیهٔ ماهانهٔ قابلیت‌های هوشمند', 'type' => 'text', 'default' => '0', 'ltr' => true],
+            ['name' => 'upload_requires_sub', 'label' => 'ارسال فایل فقط برای مشترکان فعال باشد', 'type' => 'bool', 'default' => '1'],
+            ['name' => 'sync_enabled', 'label' => 'پخش همگام (شنیدن و تماشای هم‌زمان) فعال باشد', 'type' => 'bool', 'default' => '1'],
+            ['name' => 'share_code_minutes', 'label' => 'اعتبار کد ۶ رقمی ارسال (دقیقه)', 'type' => 'text', 'default' => '30', 'ltr' => true],
+            ['name' => 'media_public_url', 'label' => 'آدرس عمومی پوشهٔ رسانه‌ها', 'type' => 'text', 'ltr' => true,
+                'default' => 'https://ava.signalmajazi.ir/media',
+                'hint' => 'رسانه‌های آپلودشده از این مسیر پخش می‌شوند و باید در nginx به پوشهٔ media اشاره کند.'],
         ],
     ],
     'app' => [
@@ -153,15 +188,22 @@ const GROUPS = [
     ],
 ];
 
-const PLAN_DAYS = ['week' => 7, 'month' => 30, '3month' => 90, '6month' => 180, 'year' => 365];
-const PLAN_TITLES = [
-    'week' => 'یک هفته',
-    'month' => 'یک ماه',
-    '3month' => 'سه ماه',
-    '6month' => 'شش ماه',
-    'year' => 'یک سال',
-    'custom' => 'دلخواه',
-];
+function plan_title_map(): array {
+    $map = ['custom' => 'دلخواه', 'gift' => 'هدیهٔ خوش‌آمد'];
+    foreach (all_plans(false) as $p) $map[$p['id']] = $p['title'];
+    return $map;
+}
+
+function plan_days_map(): array {
+    $map = [];
+    foreach (all_plans(false) as $p) $map[$p['id']] = (int)$p['days'];
+    return $map;
+}
+
+function plan_title_of(string $id): string {
+    $map = plan_title_map();
+    return $map[$id] ?? $id;
+}
 
 const NAV_MAIN = [
     'dashboard' => 'داشبورد',
@@ -170,11 +212,15 @@ const NAV_MAIN = [
     'subs' => 'اشتراک‌ها',
     'purchases' => 'خریدها',
     'redeem' => 'کدهای فعال‌سازی',
+    'gifts' => 'هدیهٔ کاربران',
+    'media' => 'رسانه و همگام‌سازی',
     'sms' => 'پیامک و ورود',
 ];
 const NAV_SETTINGS = [
-    'store' => 'فروشگاه و پرداخت',
     'plans' => 'پلن‌های اشتراک',
+    'gift' => 'هدیهٔ خوش‌آمد',
+    'limits' => 'سهمیه‌ها و محدودیت‌ها',
+    'store' => 'فروشگاه و پرداخت',
     'app' => 'برنامه و پشتیبانی',
     'ftp' => 'میزبان دانلود',
     'ssl' => 'SSL و دامنه',
@@ -275,15 +321,17 @@ if ($action === 'change_password') {
 }
 
 if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant_sub', 'revoke_sub',
-    'user_delete', 'user_rename', 'device_delete', 'sms_test', 'sms_check'], true)) {
+    'user_delete', 'user_rename', 'device_delete', 'sms_test', 'sms_check',
+    'plan_save', 'plan_delete', 'plan_toggle', 'gift_delete', 'media_delete', 'share_delete', 'sync_close'], true)) {
     check_csrf();
     $pdo = db();
 
     if ($action === 'create_redeem') {
         $plan = (string)($_POST['plan'] ?? 'custom');
-        if (!isset(PLAN_DAYS[$plan])) $plan = 'custom';
-        $days = (int)($_POST['days'] ?? 0);
-        if ($days <= 0 && isset(PLAN_DAYS[$plan])) $days = PLAN_DAYS[$plan];
+        $daysMap = plan_days_map();
+        if (!isset($daysMap[$plan]) && !in_array($plan, ['custom', 'gift'], true)) $plan = 'custom';
+        $days = (int)$_POST['days'] ?? 0;
+        if ($days <= 0 && isset($daysMap[$plan])) $days = $daysMap[$plan];
         $maxUses = max(1, (int)($_POST['max_uses'] ?? 1));
         $code = strtoupper(trim((string)($_POST['code'] ?? '')));
         if ($code === '') $code = make_redeem_code();
@@ -311,9 +359,10 @@ if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant
     } elseif ($action === 'grant_sub') {
         $phone = normalize_phone((string)($_POST['phone'] ?? '')) ?? '';
         $plan = (string)($_POST['plan'] ?? 'custom');
-        if (!isset(PLAN_DAYS[$plan])) $plan = 'custom';
-        $days = (int)($_POST['days'] ?? 0);
-        if ($days <= 0 && isset(PLAN_DAYS[$plan])) $days = PLAN_DAYS[$plan];
+        $daysMap = plan_days_map();
+        if (!isset($daysMap[$plan]) && !in_array($plan, ['custom', 'gift'], true)) $plan = 'custom';
+        $days = (int)$_POST['days'] ?? 0;
+        if ($days <= 0 && isset($daysMap[$plan])) $days = $daysMap[$plan];
         $stmt = $pdo->prepare('SELECT id FROM users WHERE phone = ? LIMIT 1');
         $stmt->execute([$phone]);
         $userId = (int)$stmt->fetchColumn();
@@ -362,6 +411,92 @@ if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant
     } elseif ($action === 'device_delete') {
         $pdo->prepare('DELETE FROM devices WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
         flash('دستگاه حذف شد.');
+    } elseif ($action === 'plan_save') {
+        $rawId = strtolower(trim((string)($_POST['id'] ?? '')));
+        $rawId = preg_replace('/[^a-z0-9_-]/', '', to_english_digits($rawId)) ?? '';
+        if ($rawId === '') $rawId = 'p' . substr(bin2hex(random_bytes(3)), 0, 6);
+        if (in_array($rawId, ['custom', 'gift'], true)) $rawId .= '-' . substr(bin2hex(random_bytes(2)), 0, 4);
+        $title = trim((string)($_POST['title'] ?? ''));
+        $title = preg_replace('/\s+/u', ' ', $title) ?? '';
+        if ($title === '' || mb_strlen($title) > 70) $title = mb_substr($title !== '' ? $title : 'پلن', 0, 70);
+        $num = static fn(string $key, int $max = 100000000): int => max(0, min($max, (int)preg_replace('/[^0-9]/', '', to_english_digits((string)($_POST[$key] ?? '0')))));
+        $fields = [
+            'title' => $title,
+            'days' => max(1, min(3650, $num('days', 3650))),
+            'price' => $num('price'),
+            'description' => mb_substr(trim((string)($_POST['description'] ?? '')), 0, 240),
+            'badge' => mb_substr(trim((string)($_POST['badge'] ?? '')), 0, 40),
+            'features' => mb_substr(trim((string)($_POST['features'] ?? '')), 0, 2000),
+            'product_myket' => mb_substr(trim((string)($_POST['product_myket'] ?? '')), 0, 110),
+            'product_bazaar' => mb_substr(trim((string)($_POST['product_bazaar'] ?? '')), 0, 110),
+            'sort_order' => (int)($_POST['sort_order'] ?? 0),
+            'active' => isset($_POST['active']) ? 1 : 0,
+            'gift_eligible' => isset($_POST['gift_eligible']) ? 1 : 0,
+            'max_upload_mb' => min(20000, $num('max_upload_mb', 20000)),
+            'monthly_upload_mb' => min(500000, $num('monthly_upload_mb', 500000)),
+            'max_devices' => min(100, $num('max_devices', 100)),
+            'ai_quota' => min(1000000, $num('ai_quota', 1000000)),
+        ];
+        ensure_plans();
+        $exists = false;
+        try {
+            $chk = $pdo->prepare('SELECT id FROM plans WHERE id = ? LIMIT 1');
+            $chk->execute([$rawId]);
+            $exists = (bool)$chk->fetch();
+        } catch (Throwable $e) {
+            $exists = false;
+        }
+        if ($exists) {
+            $set = [];
+            $args = [];
+            foreach ($fields as $k => $v) {
+                $set[] = "$k = ?";
+                $args[] = $v;
+            }
+            $args[] = $rawId;
+            $pdo->prepare('UPDATE plans SET ' . implode(', ', $set) . ', updated_at = NOW() WHERE id = ?')->execute($args);
+            flash('پلن «' . $title . '» ذخیره شد.');
+        } else {
+            $cols = array_keys($fields);
+            $sql = 'INSERT INTO plans (id, ' . implode(', ', $cols) . ', created_at) VALUES (?'
+                . str_repeat(', ?', count($cols)) . ', NOW())';
+            $pdo->prepare($sql)->execute(array_merge([$rawId], array_values($fields)));
+            flash('پلن «' . $title . '» ساخته شد.');
+        }
+        $back = 'plans';
+    } elseif ($action === 'plan_delete') {
+        $pdo->prepare('DELETE FROM plans WHERE id = ?')->execute([(string)($_POST['id'] ?? '')]);
+        flash('پلن حذف شد.');
+        $back = 'plans';
+    } elseif ($action === 'plan_toggle') {
+        $pdo->prepare('UPDATE plans SET active = 1 - active, updated_at = NOW() WHERE id = ?')->execute([(string)($_POST['id'] ?? '')]);
+        flash('وضعیت پلن عوض شد.');
+        $back = 'plans';
+    } elseif ($action === 'gift_delete') {
+        $pdo->prepare('DELETE FROM user_gifts WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
+        flash('رکورد هدیه حذف شد؛ در صورت واجد شرایط بودن، کاربر دوباره هدیه می‌گیرد.');
+        $back = 'gifts';
+    } elseif ($action === 'media_delete') {
+        $stmt = $pdo->prepare('SELECT * FROM media_items WHERE id = ? LIMIT 1');
+        $stmt->execute([(int)($_POST['id'] ?? 0)]);
+        $row = $stmt->fetch();
+        if ($row) {
+            @unlink(dirname(__DIR__) . '/media/' . basename((string)$row['file_name']));
+            $pdo->prepare('DELETE FROM media_shares WHERE media_id = ?')->execute([$row['id']]);
+            $pdo->prepare('DELETE FROM inbox WHERE media_id = ?')->execute([$row['id']]);
+            $pdo->prepare('UPDATE sync_rooms SET closed_at = NOW() WHERE media_id = ? AND closed_at IS NULL')->execute([$row['id']]);
+            $pdo->prepare('DELETE FROM media_items WHERE id = ?')->execute([$row['id']]);
+            flash('رسانه حذف شد.');
+        }
+        $back = 'media';
+    } elseif ($action === 'share_delete') {
+        $pdo->prepare('UPDATE media_shares SET expires_at = NOW() WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
+        flash('کد ارسال باطل شد.');
+        $back = 'media';
+    } elseif ($action === 'sync_close') {
+        $pdo->prepare('UPDATE sync_rooms SET closed_at = NOW() WHERE id = ?')->execute([(int)($_POST['id'] ?? 0)]);
+        flash('اتاق همگام بسته شد.');
+        $back = 'media';
     } elseif ($action === 'sms_test') {
         $phone = normalize_phone((string)($_POST['phone'] ?? '')) ?? '';
         $code = trim((string)($_POST['code'] ?? ''));
@@ -836,7 +971,7 @@ $q = trim((string)($_GET['q'] ?? ''));
             <div>
               <label>پلن</label>
               <select name="plan">
-                <?php foreach (PLAN_TITLES as $pk => $pv): ?>
+                <?php foreach (plan_title_map() as $pk => $pv): ?>
                   <option value="<?= h($pk) ?>"><?= h($pv) ?></option>
                 <?php endforeach; ?>
               </select>
@@ -941,7 +1076,7 @@ $q = trim((string)($_GET['q'] ?? ''));
               <tr>
                 <td><?= (int)$row['id'] ?></td>
                 <td class="ltr"><?= h($row['phone']) ?></td>
-                <td><?= h(PLAN_TITLES[$row['plan']] ?? $row['plan']) ?></td>
+                <td><?= h(plan_title_of((string)$row['plan'])) ?></td>
                 <td><?= (int)$row['days'] ?></td>
                 <td class="small muted"><?= h(substr((string)$row['starts_at'], 0, 10)) ?></td>
                 <td class="small muted"><?= h(substr((string)$row['expires_at'], 0, 16)) ?></td>
@@ -978,7 +1113,7 @@ $q = trim((string)($_GET['q'] ?? ''));
                 <td class="ltr"><?= h($p['phone'] ?? '—') ?></td>
                 <td><?= h($p['store']) ?></td>
                 <td class="ltr small"><?= h($p['product_id']) ?></td>
-                <td><?= h(PLAN_TITLES[$p['plan']] ?? $p['plan']) ?></td>
+                <td><?= h(plan_title_of((string)$p['plan'])) ?></td>
                 <td><?= number_format((int)$p['amount']) ?></td>
                 <td><span class="pill ok"><?= h($p['status']) ?></span></td>
                 <td class="small muted"><?= h(substr((string)$p['created_at'], 0, 16)) ?></td>
@@ -1005,7 +1140,7 @@ $q = trim((string)($_GET['q'] ?? ''));
             <div>
               <label>پلن</label>
               <select name="plan">
-                <?php foreach (PLAN_TITLES as $pk => $pv): ?>
+                <?php foreach (plan_title_map() as $pk => $pv): ?>
                   <option value="<?= h($pk) ?>"><?= h($pv) ?></option>
                 <?php endforeach; ?>
               </select>
@@ -1039,7 +1174,7 @@ $q = trim((string)($_GET['q'] ?? ''));
             ?>
               <tr>
                 <td class="ltr mono"><b><?= h($c['code']) ?></b></td>
-                <td><?= h(PLAN_TITLES[$c['plan']] ?? $c['plan']) ?></td>
+                <td><?= h(plan_title_of((string)$c['plan'])) ?></td>
                 <td><?= (int)$c['days'] ?></td>
                 <td><?= (int)$c['used_count'] ?>/<?= (int)$c['max_uses'] ?></td>
                 <td>
@@ -1177,6 +1312,285 @@ $q = trim((string)($_GET['q'] ?? ''));
                 <td><span class="pill <?= $log['status'] === 'ok' ? 'ok' : 'off' ?>"><?= $log['status'] === 'ok' ? 'موفق' : 'ناموفق' ?></span></td>
                 <td class="ltr"><?= (int)$log['http_code'] ?></td>
                 <td class="small"><?= h($log['detail']) ?></td>
+              </tr>
+            <?php endforeach; ?>
+          </table></div>
+        <?php endif; ?>
+      </div>
+
+    <?php elseif ($current === 'plans'):
+      ensure_plans();
+      $planRows = all_plans(false);
+      $renderPlanForm = static function (?array $p): void {
+        $isNew = $p === null;
+        $p = $p ?? [
+          'id' => '', 'title' => '', 'days' => 30, 'price' => 0, 'description' => '', 'badge' => '',
+          'features' => [], 'product_myket' => '', 'product_bazaar' => '', 'sort_order' => count(all_plans(false)) + 1,
+          'active' => true, 'gift_eligible' => true, 'max_upload_mb' => 0, 'monthly_upload_mb' => 0,
+          'max_devices' => 0, 'ai_quota' => 0,
+        ];
+        $featuresText = implode("\n", $p['features'] ?? []);
+      ?>
+        <form method="post" class="plan-form">
+          <input type="hidden" name="action" value="plan_save">
+          <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+          <input type="hidden" name="id" value="<?= h($p['id']) ?>">
+          <div class="grid3">
+            <div>
+              <label>عنوان پلن</label>
+              <input type="text" name="title" required value="<?= h($p['title']) ?>" placeholder="مثل: یک ماهه">
+              <?php if ($isNew): ?><div class="hint">شناسهٔ داخلی خودکار ساخته می‌شود.</div><?php else: ?><div class="hint">شناسه: <span class="ltr mono"><?= h($p['id']) ?></span></div><?php endif; ?>
+            </div>
+            <div>
+              <label>مدت (روز)</label>
+              <input type="text" name="days" value="<?= (int)$p['days'] ?>" dir="ltr">
+            </div>
+            <div>
+              <label>قیمت (تومان)</label>
+              <input type="text" name="price" value="<?= (int)$p['price'] ?>" dir="ltr" placeholder="0">
+            </div>
+          </div>
+          <div class="grid3">
+            <div>
+              <label>برچسب روی کارت (اختیاری)</label>
+              <input type="text" name="badge" value="<?= h($p['badge']) ?>" placeholder="مثل: پیشنهاد ویژه">
+            </div>
+            <div>
+              <label>ترتیب نمایش</label>
+              <input type="text" name="sort_order" value="<?= (int)$p['sort_order'] ?>" dir="ltr">
+            </div>
+            <div>
+              <label>شناسهٔ محصول در مایکت</label>
+              <input type="text" name="product_myket" value="<?= h($p['product_myket']) ?>" dir="ltr" placeholder="خالی = شناسهٔ پیش‌فرض">
+            </div>
+          </div>
+          <label>توضیح کوتاه پلن</label>
+          <input type="text" name="description" value="<?= h($p['description']) ?>" placeholder="یک جمله برای معرفی پلن به کاربر">
+          <label>ویژگی‌ها (هر خط یک مورد؛ با منوی برنامه نشان داده می‌شود)</label>
+          <textarea name="features" placeholder="بدون تبلیغات&#10;کیفیت پخش بالا"><?= h($featuresText) ?></textarea>
+          <div class="grid3">
+            <div>
+              <label>حداکثر حجم هر فایل (مگابایت)</label>
+              <input type="text" name="max_upload_mb" value="<?= (int)$p['max_upload_mb'] ?>" dir="ltr">
+              <div class="hint">۰ = پیش‌فرض سهمیه‌ها</div>
+            </div>
+            <div>
+              <label>سهمیهٔ ماهانهٔ ارسال رسانه (مگابایت)</label>
+              <input type="text" name="monthly_upload_mb" value="<?= (int)$p['monthly_upload_mb'] ?>" dir="ltr">
+              <div class="hint">۰ = پیش‌فرض سهمیه‌ها</div>
+            </div>
+            <div>
+              <label>حداکثر دستگاه</label>
+              <input type="text" name="max_devices" value="<?= (int)$p['max_devices'] ?>" dir="ltr">
+              <div class="hint">۰ = پیش‌فرض سهمیه‌ها</div>
+            </div>
+          </div>
+          <div class="grid3">
+            <div>
+              <label>شناسهٔ محصول در بازار</label>
+              <input type="text" name="product_bazaar" value="<?= h($p['product_bazaar']) ?>" dir="ltr">
+            </div>
+            <div>
+              <label>سهمیهٔ ماهانهٔ قابلیت‌های هوشمند</label>
+              <input type="text" name="ai_quota" value="<?= (int)$p['ai_quota'] ?>" dir="ltr">
+            </div>
+            <div>
+              <label>وضعیت</label>
+              <div class="row" style="margin-top:6px">
+                <input type="hidden" name="active" value="0">
+                <input type="checkbox" id="active-<?= h($p['id']) ?>" name="active" value="1" <?= $p['active'] ? 'checked' : '' ?>>
+                <label for="active-<?= h($p['id']) ?>" style="margin:0">نمایش در برنامه</label>
+                <input type="hidden" name="gift_eligible" value="0">
+                <input type="checkbox" id="gift-<?= h($p['id']) ?>" name="gift_eligible" value="1" <?= $p['gift_eligible'] ? 'checked' : '' ?>>
+                <label for="gift-<?= h($p['id']) ?>" style="margin:0">واجد هدیه</label>
+              </div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:16px">
+            <button class="btn primary" type="submit"><?= $isNew ? 'ساخت پلن' : 'ذخیرهٔ تغییرات' ?></button>
+          </div>
+        </form>
+      <?php }; ?>
+      <div class="alert info">همهٔ پلن‌ها از همین صفحه مدیریت می‌شوند؛ می‌توانید پلن جدید با مدت، قیمت، توضیح، برچسب و سهمیهٔ دلخواه بسازید. پلن‌های غیرفعال در برنامه نمایش داده نمی‌شوند.</div>
+      <div class="card">
+        <div class="card-head"><h2>افزودن پلن جدید</h2></div>
+        <?php $renderPlanForm(null); ?>
+      </div>
+      <?php if (!$planRows): ?>
+        <div class="card"><div class="empty">هنوز پلنی ساخته نشده است.</div></div>
+      <?php endif; ?>
+      <?php foreach ($planRows as $plan): ?>
+        <div class="card">
+          <div class="card-head">
+            <h2><?= h($plan['title']) ?> <span class="pill <?= $plan['active'] ? 'ok' : 'off' ?>"><?= $plan['active'] ? 'فعال' : 'غیرفعال' ?></span></h2>
+            <div class="row">
+              <form method="post" class="inline">
+                <input type="hidden" name="action" value="plan_toggle">
+                <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                <input type="hidden" name="id" value="<?= h($plan['id']) ?>">
+                <button class="btn ghost small" type="submit"><?= $plan['active'] ? 'غیرفعال کن' : 'فعال کن' ?></button>
+              </form>
+              <form method="post" class="inline" onsubmit="return confirm('این پلن حذف شود؟')">
+                <input type="hidden" name="action" value="plan_delete">
+                <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                <input type="hidden" name="id" value="<?= h($plan['id']) ?>">
+                <button class="btn danger small" type="submit">حذف</button>
+              </form>
+            </div>
+          </div>
+          <details>
+            <summary>ویرایش پلن — <?= h($plan['price_text']) ?> · <?= (int)$plan['days'] ?> روز</summary>
+            <?php $renderPlanForm($plan); ?>
+          </details>
+        </div>
+      <?php endforeach; ?>
+
+    <?php elseif ($current === 'gifts'):
+      $pdo = db();
+      $gcfg = gift_config();
+      $gTotal = (int)$pdo->query('SELECT COUNT(*) FROM user_gifts')->fetchColumn();
+      $gPending = (int)$pdo->query('SELECT COUNT(*) FROM user_gifts WHERE popup_seen = 0')->fetchColumn();
+      $gifts = $pdo->query(
+        'SELECT g.id, g.user_id, g.amount, g.unit, g.popup_seen, g.created_at, g.seen_at, u.phone, u.name
+         FROM user_gifts g LEFT JOIN users u ON u.id = g.user_id ORDER BY g.id DESC LIMIT 200'
+      )->fetchAll();
+      $eligLabels = ['new' => 'کاربران تازه‌ثبت‌نام', 'no_sub' => 'کاربران بدون اشتراک فعال', 'all' => 'همهٔ کاربران'];
+    ?>
+      <div class="stats">
+        <div class="stat green"><div class="label">هدیه‌های داده‌شده</div><div class="value"><?= number_format($gTotal) ?></div></div>
+        <div class="stat orange"><div class="label">پنجرهٔ تبریک دیده‌نشده</div><div class="value"><?= number_format($gPending) ?></div></div>
+        <div class="stat blue"><div class="label">مقدار فعلی هدیه</div><div class="value"><?= h(gift_amount_text($gcfg['amount'], $gcfg['unit'])) ?></div><div class="sub"><?= h($eligLabels[$gcfg['eligibility']] ?? '') ?></div></div>
+        <div class="stat purple"><div class="label">وضعیت هدیه</div><div class="value" style="font-size:18px"><?= $gcfg['enabled'] ? 'فعال' : 'غیرفعال' ?></div><div class="sub">پنجرهٔ تبریک: <?= $gcfg['popup_enabled'] ? 'روشن' : 'خاموش' ?></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>وضعیت هدیهٔ خوش‌آمد</h2><a class="btn ghost small" href="?g=gift">تنظیم هدیه</a></div>
+        <p class="hint" style="margin:0">فعال/غیرفعال کردن، مدت (ساعت یا روز)، شرایط دریافت و متن و تصویر پنجرهٔ تبریک از صفحهٔ «هدیهٔ خوش‌آمد» قابل تنظیم است. هر کاربر فقط یک‌بار هدیه می‌گیرد.</p>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>کاربران دریافت‌کنندهٔ هدیه (<?= count($gifts) ?>)</h2></div>
+        <?php if (!$gifts): ?><div class="empty">هنوز کسی هدیه نگرفته است.</div><?php else: ?>
+          <div class="table-wrap"><table>
+            <tr><th>#</th><th>موبایل</th><th>نام</th><th>هدیه</th><th>پنجرهٔ تبریک</th><th>تاریخ</th><th></th></tr>
+            <?php foreach ($gifts as $g): ?>
+              <tr>
+                <td><?= (int)$g['id'] ?></td>
+                <td class="ltr"><?= h($g['phone'] ?? '—') ?></td>
+                <td><?= h(($g['name'] ?? '') !== '' ? $g['name'] : '—') ?></td>
+                <td><?= h(gift_amount_text((int)$g['amount'], (string)$g['unit'])) ?></td>
+                <td><span class="pill <?= (int)$g['popup_seen'] === 1 ? 'ok' : 'warn' ?>"><?= (int)$g['popup_seen'] === 1 ? 'دیده شده' : 'هنوز ندیده' ?></span></td>
+                <td class="small muted"><?= h(substr((string)$g['created_at'], 0, 16)) ?></td>
+                <td>
+                  <form method="post" class="inline" onsubmit="return confirm('رکورد هدیهٔ این کاربر حذف شود؟')">
+                    <input type="hidden" name="action" value="gift_delete">
+                    <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                    <input type="hidden" name="id" value="<?= (int)$g['id'] ?>">
+                    <button class="btn danger small" type="submit">حذف</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </table></div>
+        <?php endif; ?>
+      </div>
+
+    <?php elseif ($current === 'media'):
+      $pdo = db();
+      $mTotal = (int)$pdo->query('SELECT COUNT(*) FROM media_items')->fetchColumn();
+      $mBytes = (int)$pdo->query('SELECT COALESCE(SUM(size_bytes),0) FROM media_items')->fetchColumn();
+      $mShares = (int)$pdo->query('SELECT COUNT(*) FROM media_shares WHERE used_at IS NULL AND expires_at > NOW()')->fetchColumn();
+      $mRooms = (int)$pdo->query('SELECT COUNT(*) FROM sync_rooms WHERE closed_at IS NULL')->fetchColumn();
+      $mediaItems = $pdo->query(
+        'SELECT m.*, u.phone FROM media_items m LEFT JOIN users u ON u.id = m.owner_id ORDER BY m.id DESC LIMIT 100'
+      )->fetchAll();
+      $shares = $pdo->query(
+        'SELECT s.*, m.title AS media_title, u.phone AS sender_phone
+         FROM media_shares s LEFT JOIN media_items m ON m.id = s.media_id LEFT JOIN users u ON u.id = s.sender_id
+         WHERE s.used_at IS NULL AND s.expires_at > NOW() ORDER BY s.id DESC LIMIT 50'
+      )->fetchAll();
+      $rooms = $pdo->query(
+        'SELECT r.*, u.phone AS host_phone,
+                (SELECT COUNT(*) FROM sync_members sm WHERE sm.room_id = r.id) AS member_count,
+                (SELECT COUNT(*) FROM sync_members sm WHERE sm.room_id = r.id AND sm.last_seen_at > DATE_SUB(NOW(), INTERVAL 25 SECOND)) AS online_count
+         FROM sync_rooms r LEFT JOIN users u ON u.id = r.host_id
+         WHERE r.closed_at IS NULL ORDER BY r.id DESC LIMIT 50'
+      )->fetchAll();
+    ?>
+      <div class="stats">
+        <div class="stat blue"><div class="label">رسانه‌های آپلودشده</div><div class="value"><?= number_format($mTotal) ?></div><div class="sub">حجم کل: <?= h(format_bytes($mBytes)) ?></div></div>
+        <div class="stat green"><div class="label">کدهای ارسال فعال</div><div class="value"><?= number_format($mShares) ?></div></div>
+        <div class="stat purple"><div class="label">اتاق‌های همگام باز</div><div class="value"><?= number_format($mRooms) ?></div></div>
+        <div class="stat orange"><div class="label">تنظیمات</div><div class="value" style="font-size:16px"><?= flag('sync_enabled') ? 'همگام فعال' : 'همگام خاموش' ?></div><div class="sub"><a href="?g=limits">سهمیه‌ها و محدودیت‌ها</a></div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>اتاق‌های پخش همگام باز (<?= count($rooms) ?>)</h2></div>
+        <?php if (!$rooms): ?><div class="empty">اتاق بازی باز نیست.</div><?php else: ?>
+          <div class="table-wrap"><table>
+            <tr><th>کد اتاق</th><th>میزبان</th><th>اعضا</th><th>آنلاین</th><th>آخرین فعالیت</th><th></th></tr>
+            <?php foreach ($rooms as $r): ?>
+              <tr>
+                <td class="ltr mono"><b><?= h($r['code']) ?></b></td>
+                <td class="ltr"><?= h($r['host_phone'] ?? '—') ?></td>
+                <td><?= (int)$r['member_count'] ?></td>
+                <td><?= (int)$r['online_count'] ?></td>
+                <td class="small muted"><?= h(substr((string)$r['updated_at'], 0, 16)) ?></td>
+                <td>
+                  <form method="post" class="inline" onsubmit="return confirm('این اتاق بسته شود؟')">
+                    <input type="hidden" name="action" value="sync_close">
+                    <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                    <input type="hidden" name="id" value="<?= (int)$r['id'] ?>">
+                    <button class="btn danger small" type="submit">بستن اتاق</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </table></div>
+        <?php endif; ?>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>کدهای ارسال فعال (<?= count($shares) ?>)</h2></div>
+        <?php if (!$shares): ?><div class="empty">کد ارسال فعالی وجود ندارد.</div><?php else: ?>
+          <div class="table-wrap"><table>
+            <tr><th>کد</th><th>رسانه</th><th>فرستنده</th><th>انقضا</th><th></th></tr>
+            <?php foreach ($shares as $sh): ?>
+              <tr>
+                <td class="ltr mono"><b><?= h($sh['code']) ?></b></td>
+                <td><?= h($sh['media_title'] ?? '—') ?></td>
+                <td class="ltr"><?= h($sh['sender_phone'] ?? '—') ?></td>
+                <td class="small muted"><?= h(substr((string)$sh['expires_at'], 0, 16)) ?></td>
+                <td>
+                  <form method="post" class="inline">
+                    <input type="hidden" name="action" value="share_delete">
+                    <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                    <input type="hidden" name="id" value="<?= (int)$sh['id'] ?>">
+                    <button class="btn ghost small" type="submit">باطل کردن</button>
+                  </form>
+                </td>
+              </tr>
+            <?php endforeach; ?>
+          </table></div>
+        <?php endif; ?>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>رسانه‌های آپلودشده (<?= count($mediaItems) ?>)</h2></div>
+        <?php if (!$mediaItems): ?><div class="empty">هنوز رسانه‌ای آپلود نشده است.</div><?php else: ?>
+          <div class="table-wrap"><table>
+            <tr><th>#</th><th>عنوان</th><th>نوع</th><th>حجم</th><th>صاحب</th><th>تاریخ</th><th></th></tr>
+            <?php foreach ($mediaItems as $m): ?>
+              <tr>
+                <td><?= (int)$m['id'] ?></td>
+                <td><?= h($m['title']) ?><div class="small muted"><?= h($m['artist']) ?></div></td>
+                <td><span class="pill info"><?= $m['kind'] === 'video' ? 'فیلم' : 'آهنگ' ?></span></td>
+                <td class="small"><?= h(format_bytes((int)$m['size_bytes'])) ?></td>
+                <td class="ltr"><?= h($m['phone'] ?? '—') ?></td>
+                <td class="small muted"><?= h(substr((string)$m['created_at'], 0, 16)) ?></td>
+                <td>
+                  <form method="post" class="inline" onsubmit="return confirm('این رسانه از سرور حذف شود؟')">
+                    <input type="hidden" name="action" value="media_delete">
+                    <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+                    <input type="hidden" name="id" value="<?= (int)$m['id'] ?>">
+                    <button class="btn danger small" type="submit">حذف</button>
+                  </form>
+                </td>
               </tr>
             <?php endforeach; ?>
           </table></div>

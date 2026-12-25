@@ -140,3 +140,128 @@ CREATE TABLE IF NOT EXISTS api_rate (
   PRIMARY KEY (rkey),
   KEY idx_expires (expires_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Custom plans (managed from the panel) ----------
+CREATE TABLE IF NOT EXISTS plans (
+  id VARCHAR(24) NOT NULL,
+  title VARCHAR(80) NOT NULL,
+  days INT UNSIGNED NOT NULL DEFAULT 30,
+  price INT UNSIGNED NOT NULL DEFAULT 0,
+  description VARCHAR(255) NOT NULL DEFAULT '',
+  badge VARCHAR(40) NOT NULL DEFAULT '',
+  features TEXT NULL,
+  product_myket VARCHAR(120) NOT NULL DEFAULT '',
+  product_bazaar VARCHAR(120) NOT NULL DEFAULT '',
+  sort_order INT NOT NULL DEFAULT 0,
+  active TINYINT(1) NOT NULL DEFAULT 1,
+  gift_eligible TINYINT(1) NOT NULL DEFAULT 1,
+  max_upload_mb INT UNSIGNED NOT NULL DEFAULT 0,
+  monthly_upload_mb INT UNSIGNED NOT NULL DEFAULT 0,
+  max_devices INT UNSIGNED NOT NULL DEFAULT 0,
+  ai_quota INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NULL,
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Welcome gift (granted once per user) ----------
+CREATE TABLE IF NOT EXISTS user_gifts (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  amount INT UNSIGNED NOT NULL DEFAULT 0,
+  unit VARCHAR(8) NOT NULL DEFAULT 'hours',
+  popup_seen TINYINT(1) NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  seen_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_user (user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- User media (uploaded by subscribers, quota-limited) ----------
+CREATE TABLE IF NOT EXISTS media_items (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  owner_id INT UNSIGNED NOT NULL,
+  token CHAR(32) NOT NULL,
+  file_name VARCHAR(80) NOT NULL DEFAULT '',
+  kind VARCHAR(8) NOT NULL DEFAULT 'audio',
+  title VARCHAR(160) NOT NULL DEFAULT '',
+  artist VARCHAR(120) NOT NULL DEFAULT '',
+  mime VARCHAR(100) NOT NULL DEFAULT '',
+  size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  duration_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_token (token),
+  KEY idx_owner (owner_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS media_quota (
+  user_id INT UNSIGNED NOT NULL,
+  month CHAR(7) NOT NULL,
+  used_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (user_id, month)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6-digit share codes that send an uploaded song/video to another user.
+CREATE TABLE IF NOT EXISTS media_shares (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  media_id INT UNSIGNED NOT NULL,
+  sender_id INT UNSIGNED NOT NULL,
+  code CHAR(6) NOT NULL,
+  expires_at DATETIME NOT NULL,
+  used_by INT UNSIGNED NULL,
+  used_at DATETIME NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_code (code),
+  KEY idx_media (media_id),
+  KEY idx_expires (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS inbox (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  user_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL,
+  from_id INT UNSIGNED NOT NULL DEFAULT 0,
+  from_name VARCHAR(80) NOT NULL DEFAULT '',
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_user (user_id),
+  KEY idx_media (media_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---------- Synchronized listen/watch rooms ----------
+CREATE TABLE IF NOT EXISTS sync_rooms (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  code CHAR(6) NOT NULL,
+  host_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL DEFAULT 0,
+  created_at DATETIME NOT NULL,
+  updated_at DATETIME NOT NULL,
+  closed_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uniq_code (code),
+  KEY idx_host (host_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sync_members (
+  room_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL,
+  name VARCHAR(80) NOT NULL DEFAULT '',
+  joined_at DATETIME NOT NULL,
+  last_seen_at DATETIME NOT NULL,
+  PRIMARY KEY (room_id, user_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sync_state (
+  room_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL DEFAULT 0,
+  title VARCHAR(160) NOT NULL DEFAULT '',
+  kind VARCHAR(8) NOT NULL DEFAULT 'audio',
+  position_ms BIGINT NOT NULL DEFAULT 0,
+  duration_ms BIGINT NOT NULL DEFAULT 0,
+  playing TINYINT(1) NOT NULL DEFAULT 0,
+  version INT UNSIGNED NOT NULL DEFAULT 1,
+  updated_at_ms BIGINT UNSIGNED NOT NULL DEFAULT 0,
+  PRIMARY KEY (room_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
