@@ -589,9 +589,9 @@ fun SyncScreen(
                                 label = "۱۰ ثانیه جلو",
                                 modifier = Modifier.weight(1f)
                             ) {
-                                val next = (player.currentPosition() + 10_000L)
-                                    .coerceAtMost(if (player.state.value.durationMs > 0) player.state.value.durationMs else next)
-                                player.seekTo(next)
+                                val wanted = player.currentPosition() + 10_000L
+                                val maxPos = player.state.value.durationMs
+                                player.seekTo(if (maxPos > 0L) wanted.coerceAtMost(maxPos) else wanted)
                             }
                             SyncIconButton(
                                 icon = if (playState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,

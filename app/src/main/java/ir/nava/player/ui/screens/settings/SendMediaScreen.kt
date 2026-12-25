@@ -114,7 +114,7 @@ fun SendMediaScreen(
     var redeemingForId by remember { mutableStateOf(0) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    fun showNotice(text: String, error: Boolean = false) {
+    fun showNotice(text: String?, error: Boolean = false) {
         notice = text
         noticeError = error
     }
