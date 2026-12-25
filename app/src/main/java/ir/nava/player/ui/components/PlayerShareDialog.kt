@@ -185,7 +185,7 @@ fun PlayerShareDialog(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = code.toCharArray().joinToString(" ") { persianDigit(it) },
+                            text = code.toCharArray().joinToString(" ") { persianDigit(it).toString() },
                             style = MaterialTheme.typography.headlineMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
