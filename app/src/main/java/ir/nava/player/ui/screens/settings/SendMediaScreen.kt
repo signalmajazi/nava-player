@@ -116,6 +116,11 @@ fun SendMediaScreen(
 
     var config by remember { mutableStateOf<AccountApi.ApiConfig?>(null) }
 
+    val mediaCfg = config?.media
+    val uploadAllowed = mediaCfg?.uploadEnabled ?: true
+    val requiresSub = mediaCfg?.uploadRequiresSub ?: true
+    val canUpload = loggedIn && uploadAllowed && !(requiresSub && !subActive)
+
     var myMedia by remember { mutableStateOf<List<AccountApi.ApiMedia>>(emptyList()) }
     var quota by remember { mutableStateOf<AccountApi.ApiQuota?>(null) }
     var loadingMine by remember { mutableStateOf(false) }
@@ -440,11 +445,6 @@ fun SendMediaScreen(
             }
         }
     }
-
-    val mediaCfg = config?.media
-    val uploadAllowed = mediaCfg?.uploadEnabled ?: true
-    val requiresSub = mediaCfg?.uploadRequiresSub ?: true
-    val canUpload = loggedIn && uploadAllowed && !(requiresSub && !subActive)
 
     SettingsPage(
         title = "ارسال به دوست",
