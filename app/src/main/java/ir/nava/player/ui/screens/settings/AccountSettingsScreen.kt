@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.DeleteForever
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
@@ -105,8 +107,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-/** The warm gold used on the profile header, crown and medal strip. */
-private val ProfileGold = Color(0xFFE3B341)
+/**
+ * Accent used on the profile header, crown and medal strip. It follows the
+ * app's active Material colour scheme (light/dark, dynamic or custom accent)
+ * instead of a hard-coded gold so «آوای من» always matches the rest of the app.
+ */
+private val ProfileGold: Color
+    @Composable get() = MaterialTheme.colorScheme.primary
 
 /**
  * «آوای من»: a profile-style panel with a side menu. From here the user signs
@@ -922,11 +929,11 @@ fun AccountSettingsScreen(
                             MedalStrip(
                                 medals = listOf(
                                     MedalSpec(Icons.Filled.WorkspacePremium, "اشتراک", activeNow, ProfileGold),
-                                    MedalSpec(Icons.Filled.CardGiftcard, "هدیه", giftReceived, Color(0xFF3FB984)),
-                                    MedalSpec(Icons.Filled.Groups, "اتاق‌ساز", roomsHosted > 0, Color(0xFF3FB984)),
-                                    MedalSpec(Icons.Filled.Send, "ارسال‌کننده", myMediaCount > 0, Color(0xFF3FB984)),
+                                    MedalSpec(Icons.Filled.CardGiftcard, "هدیه", giftReceived, MaterialTheme.colorScheme.tertiary),
+                                    MedalSpec(Icons.Filled.Groups, "اتاق‌ساز", roomsHosted > 0, MaterialTheme.colorScheme.tertiary),
+                                    MedalSpec(Icons.Filled.Send, "ارسال‌کننده", myMediaCount > 0, MaterialTheme.colorScheme.tertiary),
                                     MedalSpec(Icons.Filled.Star, "خوش‌آمد", true, ProfileGold),
-                                    MedalSpec(Icons.Filled.MilitaryTech, "کاربر آوا", loggedIn, Color(0xFF6C8CFF))
+                                    MedalSpec(Icons.Filled.MilitaryTech, "کاربر آوا", loggedIn, MaterialTheme.colorScheme.secondary)
                                 )
                             )
                             Spacer(Modifier.height(14.dp))
@@ -1376,7 +1383,7 @@ fun AccountSettingsScreen(
                                     Text(
                                         text = "فعال‌سازی اشتراک و شروع استفاده",
                                         style = MaterialTheme.typography.labelLarge,
-                                        color = Color(0xFF1A1408),
+                                        color = MaterialTheme.colorScheme.onPrimary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -1444,6 +1451,20 @@ fun AccountSettingsScreen(
                                     "ظاهر، اکولایزر، پخش پس‌زمینه و کنترل‌های کامل آوا پلیر"
                                 )
                             )
+                            add(
+                                Triple(
+                                    Icons.Filled.QueueMusic,
+                                    "صف چندآهنگی در اتاق مشترک",
+                                    "چند آهنگ را با یک اتاق پخش کن؛ «بعدی» و «قبلی» برای همه هم‌زمان جابه‌جا می‌شود."
+                                )
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.CloudOff,
+                                    "آپلود بدون قطعی",
+                                    "اگر اینترنت وسط آپلود قطع شود، آپلود می‌ایستد و با برگشت اتصال خودکار ادامه می‌یابد."
+                                )
+                            )
                         }
                         MenuCard {
                             perks.forEachIndexed { index, (icon, title, subtitle) ->
@@ -1458,7 +1479,8 @@ fun AccountSettingsScreen(
                                         } else when (index) {
                                             0 -> openSendChecked()
                                             1 -> openSyncChecked()
-                                            2 -> openSendChecked()
+                                            2, 8 -> openSendChecked()
+                                            7 -> openSyncChecked()
                                             else -> onOpenSettings()
                                         }
                                     }
@@ -1485,6 +1507,13 @@ fun AccountSettingsScreen(
                                 icon = Icons.Filled.Groups,
                                 title = "اتاق مشترک",
                                 subtitle = "اتاق بساز و از کتابخانهٔ برنامه آهنگ یا فیلم انتخاب کن",
+                                onClick = { openSyncChecked() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.QueueMusic,
+                                title = "اتاق چندآهنگی",
+                                subtitle = "صف پخش بساز؛ چند آهنگ پشت سر هم برای همه پخش می‌شود",
                                 onClick = { openSyncChecked() }
                             )
                             MenuDivider()
@@ -1891,7 +1920,7 @@ private fun AvatarCircle(size: androidx.compose.ui.unit.Dp, crown: Boolean) {
                 Icon(
                     imageVector = Icons.Filled.WorkspacePremium,
                     contentDescription = "اشتراک فعال",
-                    tint = Color(0xFF1A1408),
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(size * 0.17f)
                 )
             }

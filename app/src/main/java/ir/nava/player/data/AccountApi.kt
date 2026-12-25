@@ -224,6 +224,15 @@ object AccountApi {
         val roomsJoined: Int = 0
     )
 
+    data class ApiQueueItem(
+        val id: Int,
+        val mediaId: Int,
+        val title: String,
+        val kind: String,
+        val durationMs: Long,
+        val url: String
+    )
+
     data class ApiRoom(
         val code: String,
         val isHost: Boolean,
@@ -235,7 +244,9 @@ object AccountApi {
         val durationMs: Long,
         val version: Int,
         val serverMs: Long,
-        val members: List<ApiMember>
+        val members: List<ApiMember>,
+        val queue: List<ApiQueueItem> = emptyList(),
+        val queueIndex: Int = -1
     ) {
         val isVideo: Boolean get() = kind == "video" || media?.isVideo == true
     }
@@ -355,6 +366,292 @@ object AccountApi {
 
     /** Uploads one song or video from the phone, enforcing the plan's size/monthly quota. */
     fun mediaUpload(
+        token: String,
+        resolver: ContentResolver,
+        uri: Uri,
+        kind: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        onProgress: ((sentBytes: Long, totalBytes: Long) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false },
+        onWaiting: ((message: String?) -> Unit)? = null
+    ): ApiUploadResult {
+        val fileBytes = fileSizeOf(resolver, uri)
+        if (fileBytes <= 0L) {
+            // Size unknown (rare providers): fall back to the one-shot multipart upload.
+            return mediaUploadLegacy(token, resolver, uri, kind, title, artist, durationMs, onProgress, isCancelled)
+        }
+        val name = displayName(resolver, uri).ifBlank { "media" }
+        val mime = resolver.getType(uri).orEmpty().ifBlank {
+            if (kind == "video") "video/mp4" else "audio/mpeg"
+        }
+        val ext = name.substringAfterLast('.', "").lowercase().ifBlank {
+            when {
+                mime.contains("mpeg") -> "mp3"
+                mime.contains("mp4") -> if (kind == "video") "mp4" else "m4a"
+                mime.contains("webm") -> "webm"
+                mime.contains("ogg") -> "ogg"
+                mime.contains("flac") -> "flac"
+                mime.contains("wav") -> "wav"
+                kind == "video" -> "mp4"
+                else -> "mp3"
+            }
+        }
+        val uploadName = if (name.contains('.')) name else "$name.$ext"
+
+        // 1) Reserve the upload on the server (checks plan and monthly quota once).
+        val initPayload = JSONObject()
+            .put("kind", kind)
+            .put("title", title)
+            .put("artist", artist)
+            .put("mime", mime)
+            .put("duration_ms", durationMs)
+            .put("name", uploadName)
+            .put("size", fileBytes)
+        val init = withResume(isCancelled, onWaiting) {
+            request("POST", "/api/media/chunk/init", token = token, payload = initPayload)
+        }
+        val uploadId = init.str("upload_id")
+        val chunkSize = init.optLong("chunk_size", 2_097_152L).coerceIn(131_072L, 8L * 1_048_576L).toInt()
+        var offset = init.optLong("received", 0L).coerceIn(0L, fileBytes)
+
+        // 2) Send the file in 1–2 MB binary chunks. Every chunk is retried after a
+        //    network drop, so the upload pauses, waits and continues by itself.
+        var lastReport = 0L
+        fun report(force: Boolean = false) {
+            val cb = onProgress ?: return
+            val now = System.currentTimeMillis()
+            if (!force && now - lastReport < 220L) return
+            lastReport = now
+            cb(offset, fileBytes)
+        }
+        report(force = true)
+        val input = resolver.openInputStream(uri)
+            ?: throw ApiError("فایل انتخاب‌شده خوانده نشد؛ دوباره انتخابش کن.", code = "file_unreadable")
+        input.use { stream ->
+            skipFully(stream, offset)
+            val buffer = ByteArray(chunkSize)
+            while (offset < fileBytes) {
+                if (isCancelled()) throw ApiError("آپلود لغو شد.", code = "cancelled")
+                val want = minOf(chunkSize.toLong(), fileBytes - offset).toInt()
+                var read = 0
+                while (read < want) {
+                    val n = stream.read(buffer, read, want - read)
+                    if (n <= 0) break
+                    read += n
+                }
+                if (read <= 0) break
+                val sendOffset = offset
+                val sendLen = read
+                val res = withResume(isCancelled, onWaiting) {
+                    chunkPost(token, uploadId, sendOffset, buffer, sendLen) { written ->
+                        val absolute = sendOffset + written
+                        if (absolute > offset) {
+                            offset = absolute
+                            report()
+                        }
+                    }
+                }
+                val got = res.optLong("received", 0L)
+                // The server may already hold more than this chunk (the reply was
+                // lost on a drop); trust its count and skip the matching input bytes.
+                val next = got.coerceIn(sendOffset, fileBytes)
+                if (next <= sendOffset) {
+                    throw ApiError("قطعهٔ آپلود پذیرفته نشد؛ دوباره تلاش کن.", code = "network")
+                }
+                val advanceInStream = next - (sendOffset + sendLen)
+                if (advanceInStream > 0) skipFully(stream, advanceInStream)
+                offset = next
+                report(force = true)
+            }
+        }
+        if (offset < fileBytes) {
+            throw ApiError("فایل کامل خوانده نشد؛ دوباره تلاش کن.", code = "file_unreadable")
+        }
+
+        // 3) Finish: the server verifies the size/type and makes the 6-digit code.
+        val root = withResume(isCancelled, onWaiting) {
+            val done = chunkComplete(token, uploadId)
+            if (done.optBoolean("ok", false)) {
+                done
+            } else {
+                throw ApiError(
+                    message = done.str("message", "آپلود هنوز کامل نشده است."),
+                    code = done.str("error", "incomplete"),
+                    status = 200
+                )
+            }
+        }
+        val media = parseMedia(root.optJSONObject("media") ?: JSONObject())
+        val share = parseShare(root.optJSONObject("share")) ?: run {
+            runCatching { mediaSend(token, media.id) }.getOrNull()
+        }
+        return ApiUploadResult(
+            media = media,
+            quota = parseQuota(root.optJSONObject("quota")),
+            limits = parseLimits(root.optJSONObject("limits")),
+            share = share
+        )
+    }
+
+    /** Stops only when the user cancels; network/server failures wait and retry. */
+    private fun <T> withResume(
+        isCancelled: () -> Boolean,
+        onWaiting: ((String?) -> Unit)?,
+        block: () -> T
+    ): T {
+        var attempt = 0
+        while (true) {
+            if (isCancelled()) throw ApiError("آپلود لغو شد.", code = "cancelled")
+            try {
+                val out = block()
+                if (attempt > 0) onWaiting?.invoke(null)
+                return out
+            } catch (e: ApiError) {
+                val fatal = e.code == "cancelled" || e.code == "invalid_type" ||
+                    e.code == "file_too_large" || e.code == "quota_exceeded" ||
+                    e.code == "subscription_required" || e.code == "unauthorized" ||
+                    e.code == "upload_not_found" ||
+                    e.code == "file_unreadable" ||
+                    e.status == 400 || e.status == 401 || e.status == 403 ||
+                    e.status == 404 || e.status == 413 || e.status == 415
+                if (fatal) throw e
+                attempt++
+                onWaiting?.invoke("اتصال اینترنت قطع شد؛ آپلود متوقف نمی‌شود و به‌محض وصل شدن خودکار ادامه می‌یابد…")
+                val total = 1500 + minOf(attempt, 6) * 500
+                var waited = 0
+                while (waited < total) {
+                    if (isCancelled()) throw ApiError("آپلود لغو شد.", code = "cancelled")
+                    Thread.sleep(150)
+                    waited += 150
+                }
+            }
+        }
+    }
+
+    private fun skipFully(stream: java.io.InputStream, count: Long) {
+        var left = count
+        while (left > 0L) {
+            val n = stream.skip(left)
+            if (n <= 0L) {
+                if (stream.read() < 0) break
+                left -= 1
+            } else {
+                left -= n
+            }
+        }
+    }
+
+    private fun chunkPost(
+        token: String,
+        uploadId: String,
+        offset: Long,
+        data: ByteArray,
+        len: Int,
+        onSent: ((Int) -> Unit)? = null
+    ): JSONObject {
+        val url = URL(BASE + "/api/media/chunk/part?upload_id=" + enc(uploadId) + "&offset=" + offset)
+        val connection = (url.openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 12_000
+            readTimeout = 90_000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Ava-Client", CLIENT_KEY)
+            if (deviceId.isNotBlank()) setRequestProperty("X-Ava-Device", deviceId)
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "application/octet-stream")
+            setFixedLengthStreamingMode(len)
+        }
+        try {
+            connection.outputStream.use { out ->
+                var pos = 0
+                while (pos < len) {
+                    val n = minOf(65536, len - pos)
+                    out.write(data, pos, n)
+                    pos += n
+                    if (pos < len) {
+                        out.flush()
+                        onSent?.invoke(pos)
+                    }
+                }
+                out.flush()
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.use { input ->
+                BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
+            }.orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrNull()
+                ?: throw ApiError(
+                    if (status >= 500) "سرور موقتاً در دسترس نیست؛ کمی بعد دوباره تلاش کن." else "پاسخ سرور نامعتبر بود.",
+                    code = "bad_response",
+                    status = status
+                )
+            if (status !in 200..299 || !json.optBoolean("ok", true)) {
+                throw ApiError(
+                    message = json.str("message", "ارسال فایل انجام نشد."),
+                    code = json.str("error"),
+                    status = status
+                )
+            }
+            return json
+        } catch (e: ApiError) {
+            connection.disconnect()
+            throw e
+        } catch (e: Exception) {
+            connection.disconnect()
+            throw ApiError("اتصال به سرور برقرار نشد؛ اینترنت را بررسی کن.", code = "network")
+        }
+    }
+
+    private fun chunkComplete(token: String, uploadId: String): JSONObject {
+        val body = JSONObject().put("upload_id", uploadId).toString().toByteArray(Charsets.UTF_8)
+        val connection = (URL(BASE + "/api/media/chunk/complete").openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 15_000
+            readTimeout = 90_000
+            doOutput = true
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("X-Ava-Client", CLIENT_KEY)
+            if (deviceId.isNotBlank()) setRequestProperty("X-Ava-Device", deviceId)
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            setFixedLengthStreamingMode(body.size)
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.use { input ->
+                BufferedReader(InputStreamReader(input, Charsets.UTF_8)).readText()
+            }.orEmpty()
+            val json = runCatching { JSONObject(text) }.getOrNull()
+                ?: throw ApiError(
+                    if (status >= 500) "سرور موقتاً در دسترس نیست؛ کمی بعد دوباره تلاش کن." else "پاسخ سرور نامعتبر بود.",
+                    code = "bad_response",
+                    status = status
+                )
+            if (status !in 200..299) {
+                throw ApiError(
+                    message = json.str("message", "ارسال فایل انجام نشد."),
+                    code = json.str("error"),
+                    status = status
+                )
+            }
+            return json
+        } catch (e: ApiError) {
+            connection.disconnect()
+            throw e
+        } catch (e: Exception) {
+            connection.disconnect()
+            throw ApiError("اتصال به سرور برقرار نشد؛ اینترنت را بررسی کن.", code = "network")
+        }
+    }
+
+    /** One-shot multipart upload kept only for files whose size cannot be known. */
+    private fun mediaUploadLegacy(
         token: String,
         resolver: ContentResolver,
         uri: Uri,
@@ -608,13 +905,24 @@ object AccountApi {
         )
     }
 
-    fun syncCreate(token: String, mediaId: Int): ApiRoom {
-        val root = request(
-            "POST",
-            "/api/sync/create",
-            token = token,
-            payload = JSONObject().put("media_id", mediaId)
-        )
+    fun syncCreate(token: String, mediaId: Int, extraMediaIds: List<Int> = emptyList()): ApiRoom {
+        val payload = JSONObject().put("media_id", mediaId)
+        if (extraMediaIds.isNotEmpty()) {
+            val arr = JSONArray()
+            arr.put(mediaId)
+            extraMediaIds.filter { it > 0 && it != mediaId }.distinct().forEach { arr.put(it) }
+            payload.put("media_ids", arr)
+        }
+        val root = request("POST", "/api/sync/create", token = token, payload = payload)
+        return parseRoom(root.optJSONObject("room") ?: JSONObject())
+    }
+
+    /** Adds a song to the room playlist, removes one, or plays one (host only). */
+    fun syncQueue(token: String, code: String, action: String, mediaId: Int? = null, queueId: Int? = null): ApiRoom {
+        val payload = JSONObject().put("code", code).put("action", action)
+        if (mediaId != null) payload.put("media_id", mediaId)
+        if (queueId != null) payload.put("id", queueId)
+        val root = request("POST", "/api/sync/queue", token = token, payload = payload)
         return parseRoom(root.optJSONObject("room") ?: JSONObject())
     }
 
@@ -821,6 +1129,22 @@ object AccountApi {
                 )
             }
         }
+        val queue = ArrayList<ApiQueueItem>()
+        json.optJSONArray("queue")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val q = arr.optJSONObject(i) ?: continue
+                queue.add(
+                    ApiQueueItem(
+                        id = q.optInt("id", 0),
+                        mediaId = q.optInt("media_id", 0),
+                        title = q.str("title"),
+                        kind = q.str("kind", "audio"),
+                        durationMs = q.optLong("duration_ms", 0L),
+                        url = q.str("url")
+                    )
+                )
+            }
+        }
         return ApiRoom(
             code = json.str("code"),
             isHost = json.optBoolean("is_host", false),
@@ -832,7 +1156,9 @@ object AccountApi {
             durationMs = json.optLong("duration_ms", 0L),
             version = json.optInt("version", 0),
             serverMs = json.optLong("server_ms", 0L),
-            members = members
+            members = members,
+            queue = queue,
+            queueIndex = json.optInt("queue_index", -1)
         )
     }
 

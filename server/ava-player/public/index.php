@@ -731,6 +731,221 @@ function create_media_share(int $mediaId, int $senderId): array {
     ];
 }
 
+/* ---- resumable chunked upload: fast, survives network drops ---- */
+
+function chunk_dir(): string {
+    return dirname(__DIR__) . '/media_tmp';
+}
+
+function chunk_cleanup(): void {
+    $dir = chunk_dir();
+    if (!is_dir($dir)) return;
+    foreach ((array)@glob($dir . '/*') as $f) {
+        if (is_file($f) && filemtime($f) < time() - 86400) @unlink($f);
+    }
+}
+
+function chunk_id_ok(string $id): bool {
+    return (bool)preg_match('/^[a-f0-9]{24}$/', $id);
+}
+
+function chunk_meta_path(string $id): string {
+    return chunk_dir() . '/' . $id . '.json';
+}
+
+function chunk_meta(string $id): ?array {
+    if (!chunk_id_ok($id)) return null;
+    $p = chunk_meta_path($id);
+    if (!is_file($p)) return null;
+    $meta = json_decode((string)@file_get_contents($p), true);
+    return is_array($meta) ? $meta : null;
+}
+
+function chunk_save_meta(string $id, array $meta): void {
+    @file_put_contents(chunk_meta_path($id), json_encode($meta, JSON_UNESCAPED_UNICODE));
+    @chmod(chunk_meta_path($id), 0600);
+}
+
+/** Shared plan/quota gate for both the old one-shot upload and the chunked upload. */
+function media_upload_gate(array $user, int $size): array {
+    $uid = (int)$user['id'];
+    $sub = subscription_state($uid);
+    if (setting('upload_requires_sub', '1') !== '0' && !$sub['active']) {
+        fail('subscription_required', 'برای ارسال آهنگ و فیلم به دوستانت اول اشتراک فعال بگیر.', 403);
+    }
+    $limits = $sub['limits'];
+    $maxFileBytes = (int)$limits['max_upload_mb'] * 1048576;
+    $monthBytes = (int)$limits['monthly_upload_mb'] * 1048576;
+    if ($maxFileBytes > 0 && $size > $maxFileBytes) {
+        fail('file_too_large', 'حجم فایل از سقف مجاز اشتراک تو (' . (int)$limits['max_upload_mb'] . ' مگابایت) بیشتر است.', 413);
+    }
+    $used = media_quota_used($uid);
+    if ($monthBytes > 0 && $used + $size > $monthBytes) {
+        $left = max(0, (int)$limits['monthly_upload_mb'] - (int)floor($used / 1048576));
+        fail('quota_exceeded', 'سهمیهٔ ماهانهٔ ارسال رسانهٔ تو پر شده است (باقی‌مانده: ' . $left . ' مگابایت).', 403);
+    }
+    return [$limits, $maxFileBytes, $monthBytes];
+}
+
+function media_created_response(int $uid, int $id, array $limits, int $monthBytes): never {
+    $row = media_row($id);
+    $usedAfter = media_quota_used($uid);
+    $share = create_media_share($id, $uid);
+    respond([
+        'ok' => true,
+        'media' => media_public($row),
+        'share' => $share + ['media' => media_public($row)],
+        'quota' => [
+            'used_bytes' => $usedAfter,
+            'limit_bytes' => $monthBytes,
+            'remaining_bytes' => $monthBytes > 0 ? max(0, $monthBytes - $usedAfter) : 0,
+            'used_text' => format_bytes($usedAfter),
+            'limit_text' => $monthBytes > 0 ? format_bytes($monthBytes) : 'نامحدود',
+        ],
+        'limits' => $limits,
+    ]);
+}
+
+/** Starts a resumable upload: validates plan/quota once and returns an upload id. */
+if ($path === '/api/media/chunk/init' && $method === 'POST') {
+    rate_limit('media_upload', 80, 600);
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $in = body();
+    $size = max(0, (int)($in['size'] ?? 0));
+    if ($size <= 0) fail('invalid_upload', 'حجم فایل مشخص نیست.', 400);
+    [$limits, $maxFileBytes, $monthBytes] = media_upload_gate($user, $size);
+    $originalName = clean_text_field($in, 'name', 180);
+    $rawExt = strtolower((string)pathinfo($originalName, PATHINFO_EXTENSION));
+    $kindIn = strtolower(trim((string)($in['kind'] ?? ''))) === 'video' ? 'video' : 'audio';
+    [$kind, $ext] = media_upload_kind($rawExt, (string)($in['mime'] ?? ''), $kindIn);
+    $postMime = trim((string)($in['mime'] ?? ''));
+    if ($postMime !== '' && str_starts_with(strtolower($postMime), 'image/')) {
+        fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس قبول نیست.', 415);
+    }
+    $mime = $postMime;
+    if ($mime === '' || strlen($mime) > 100) $mime = ($kind === 'video' ? 'video/' : 'audio/') . ($ext === 'mp3' ? 'mpeg' : $ext);
+    $title = clean_text_field($in, 'title', 150);
+    if ($title === '') $title = (string)pathinfo($originalName, PATHINFO_FILENAME);
+    if ($title === '') $title = 'رسانهٔ بدون نام';
+    $artist = clean_text_field($in, 'artist', 110);
+    $duration = max(0, min(24 * 3600 * 1000, (int)($in['duration_ms'] ?? 0)));
+    $dir = chunk_dir();
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+        fail('server_error', 'پوشهٔ ذخیرهٔ موقت آماده نیست.', 500);
+    }
+    chunk_cleanup();
+    $id = bin2hex(random_bytes(12));
+    $meta = [
+        'uid' => $uid, 'size' => $size, 'kind' => $kind, 'ext' => $ext, 'mime' => $mime,
+        'title' => $title, 'artist' => $artist, 'duration_ms' => $duration,
+        'name' => $originalName, 'created' => time(),
+    ];
+    chunk_save_meta($id, $meta);
+    respond(['ok' => true, 'upload_id' => $id, 'chunk_size' => 4194304, 'received' => 0, 'size' => $size]);
+}
+
+/** Receives one raw binary slice at ?offset= (idempotent: a retry rewrites just that slice). */
+if ($path === '/api/media/chunk/part' && $method === 'POST') {
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $id = preg_replace('/[^a-f0-9]/', '', (string)($_GET['upload_id'] ?? '')) ?? '';
+    $meta = chunk_meta($id);
+    if ($meta === null || (int)$meta['uid'] !== $uid) fail('upload_not_found', 'این آپلود پیدا نشد یا منقضی شده است.', 404);
+    $offset = max(0, (int)($_GET['offset'] ?? -1));
+    $size = (int)$meta['size'];
+    $partPath = chunk_dir() . '/' . $id . '.part';
+    clearstatcache(true, $partPath);
+    $current = is_file($partPath) ? (int)filesize($partPath) : 0;
+    if ($offset < 0 || $offset > $size) fail('bad_offset', 'موقعیت آپلود نامعتبر است.', 400);
+    // If the server already has bytes beyond the offset (e.g. the last reply was
+    // lost), keep them: the client only needs to send what is still missing.
+    if ($offset > $current) $offset = $current;
+    $fh = @fopen($partPath, 'c+b');
+    if (!$fh) fail('server_error', 'فایل موقت آپلود باز نشد.', 500);
+    if (!@ftruncate($fh, $offset) || @fseek($fh, $offset) !== 0) {
+        fclose($fh);
+        fail('server_error', 'نوشتن فایل موقت ناموفق بود.', 500);
+    }
+    $in = fopen('php://input', 'rb');
+    $written = 0;
+    if ($in) {
+        while (!feof($in)) {
+            $buf = fread($in, 262144);
+            if ($buf === false || $buf === '') break;
+            $room = $size - ($offset + $written);
+            if ($room <= 0) break;
+            if (strlen($buf) > $room) $buf = substr($buf, 0, $room);
+            $w = fwrite($fh, $buf);
+            if ($w === false) break;
+            $written += $w;
+            if ($w < strlen($buf)) break;
+        }
+        fclose($in);
+    }
+    fflush($fh);
+    fclose($fh);
+    clearstatcache(true, $partPath);
+    $received = is_file($partPath) ? (int)filesize($partPath) : 0;
+    respond(['ok' => true, 'received' => $received, 'size' => $size]);
+}
+
+if ($path === '/api/media/chunk/status' && $method === 'GET') {
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $id = preg_replace('/[^a-f0-9]/', '', (string)($_GET['upload_id'] ?? '')) ?? '';
+    $meta = chunk_meta($id);
+    if ($meta === null || (int)$meta['uid'] !== $uid) fail('upload_not_found', 'این آپلود پیدا نشد یا منقضی شده است.', 404);
+    $partPath = chunk_dir() . '/' . $id . '.part';
+    clearstatcache(true, $partPath);
+    respond(['ok' => true, 'received' => is_file($partPath) ? (int)filesize($partPath) : 0, 'size' => (int)$meta['size']]);
+}
+
+/** Finishes a resumable upload: checks size/type again, stores the media and makes its code. */
+if ($path === '/api/media/chunk/complete' && $method === 'POST') {
+    rate_limit('media_upload', 80, 600);
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $in = body();
+    $id = preg_replace('/[^a-f0-9]/', '', (string)($in['upload_id'] ?? '')) ?? '';
+    $meta = chunk_meta($id);
+    if ($meta === null || (int)$meta['uid'] !== $uid) fail('upload_not_found', 'این آپلود پیدا نشد یا منقضی شده است.', 404);
+    $size = (int)$meta['size'];
+    $partPath = chunk_dir() . '/' . $id . '.part';
+    clearstatcache(true, $partPath);
+    $received = is_file($partPath) ? (int)filesize($partPath) : 0;
+    if ($received < $size) {
+        respond(['ok' => false, 'error' => 'incomplete', 'message' => 'آپلود هنوز کامل نشده است.', 'received' => $received, 'size' => $size], 200);
+    }
+    [$limits, $maxFileBytes, $monthBytes] = media_upload_gate($user, $size);
+    if (function_exists('mime_content_type')) {
+        $realMime = strtolower((string)@mime_content_type($partPath));
+        if (str_starts_with($realMime, 'image/')) fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس قبول نیست.', 415);
+    }
+    $dir = media_dir();
+    if (!is_dir($dir) && !@mkdir($dir, 0775, true)) fail('server_error', 'پوشهٔ ذخیرهٔ رسانه آماده نیست.', 500);
+    $token = bin2hex(random_bytes(16));
+    $stored = $token . '.' . $meta['ext'];
+    if (!@rename($partPath, $dir . '/' . $stored) && !@copy($partPath, $dir . '/' . $stored)) {
+        fail('server_error', 'ذخیرهٔ فایل ناموفق بود؛ دوباره تلاش کن.', 500);
+    }
+    @unlink($partPath);
+    @unlink(chunk_meta_path($id));
+    @chmod($dir . '/' . $stored, 0644);
+    // Move to the download host (dl.…/ava/…) when its public link is verified;
+    // otherwise keep the /media/ URL of this server.
+    $publicUrl = media_ftp_store($dir . '/' . $stored, $stored) ?? '';
+    $pdo = db();
+    $pdo->prepare(
+        'INSERT INTO media_items (owner_id, token, file_name, kind, title, artist, mime, size_bytes, duration_ms, public_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+    )->execute([$uid, $token, $stored, $meta['kind'], $meta['title'], $meta['artist'], $meta['mime'], $size, (int)$meta['duration_ms'], $publicUrl]);
+    $newId = (int)$pdo->lastInsertId();
+    media_quota_add($uid, $size);
+    stat_bump('media_upload');
+    media_created_response($uid, $newId, $limits, $monthBytes);
+}
+
 if ($path === '/api/media/upload' && $method === 'POST') {
     rate_limit('media_upload', 40, 600);
     $user = require_user();
@@ -798,11 +1013,12 @@ if ($path === '/api/media/upload' && $method === 'POST') {
         fail('server_error', 'ذخیرهٔ فایل ناموفق بود؛ دوباره تلاش کن.', 500);
     }
     @chmod($dir . '/' . $stored, 0644);
+    $publicUrl = media_ftp_store($dir . '/' . $stored, $stored) ?? '';
     $pdo = db();
     $pdo->prepare(
-        'INSERT INTO media_items (owner_id, token, file_name, kind, title, artist, mime, size_bytes, duration_ms, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
-    )->execute([$uid, $token, $stored, $kind, $title, $artist, $mime, $size, $duration]);
+        'INSERT INTO media_items (owner_id, token, file_name, kind, title, artist, mime, size_bytes, duration_ms, public_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())'
+    )->execute([$uid, $token, $stored, $kind, $title, $artist, $mime, $size, $duration, $publicUrl]);
     $id = (int)$pdo->lastInsertId();
     media_quota_add($uid, $size);
     stat_bump('media_upload');
@@ -967,6 +1183,25 @@ function sync_guest_key(array $src, string $field = 'guest_key'): string {
     return strlen($g) >= 16 ? substr($g, 0, 48) : '';
 }
 
+/** Songs/films queued in a room so the host can pick and play several of them. */
+function sync_queue_for(int $roomId): array {
+    $stmt = db()->prepare('SELECT * FROM sync_queue WHERE room_id = ? ORDER BY id ASC');
+    $stmt->execute([$roomId]);
+    $out = [];
+    foreach ($stmt->fetchAll() as $q) {
+        $m = media_row((int)$q['media_id']);
+        $out[] = [
+            'id' => (int)$q['id'],
+            'media_id' => (int)$q['media_id'],
+            'title' => (string)$q['title'],
+            'kind' => (string)$q['kind'],
+            'duration_ms' => (int)$q['duration_ms'],
+            'url' => $m !== null ? media_public($m)['url'] : '',
+        ];
+    }
+    return $out;
+}
+
 function sync_state_for(array $room, int $userId, string $guestKey = ''): array {
     $pdo = db();
     $stmt = $pdo->prepare('SELECT * FROM sync_state WHERE room_id = ? LIMIT 1');
@@ -1006,6 +1241,11 @@ function sync_state_for(array $room, int $userId, string $guestKey = ''): array 
     }
     $title = (string)$st['title'];
     if ($title === '' && $media !== null) $title = $media['title'];
+    $queue = sync_queue_for((int)$room['id']);
+    $queueIndex = -1;
+    foreach ($queue as $qi => $q) {
+        if ((int)$q['media_id'] === $mediaId) { $queueIndex = $qi; break; }
+    }
     return [
         'code' => (string)$room['code'],
         'is_host' => $isHost,
@@ -1019,6 +1259,8 @@ function sync_state_for(array $room, int $userId, string $guestKey = ''): array 
         'version' => (int)$st['version'],
         'server_ms' => $nowMs,
         'members' => $members,
+        'queue' => $queue,
+        'queue_index' => $queueIndex,
     ];
 }
 
@@ -1095,6 +1337,19 @@ if ($path === '/api/sync/create' && $method === 'POST') {
         'INSERT INTO sync_state (room_id, media_id, title, kind, position_ms, duration_ms, playing, version, updated_at_ms)
          VALUES (?, ?, ?, ?, 0, ?, 0, 1, ?)'
     )->execute([$roomId, $mediaId, $row['title'], $row['kind'], (int)$row['duration_ms'], (int)(microtime(true) * 1000)]);
+    // Optional playlist: the first item is the room's starting song, the rest join the queue.
+    $queueIds = [];
+    foreach ((array)($in['media_ids'] ?? []) as $qid) {
+        $qid = (int)$qid;
+        if ($qid > 0 && !in_array($qid, $queueIds, true)) $queueIds[] = $qid;
+    }
+    if (!in_array($mediaId, $queueIds, true)) array_unshift($queueIds, $mediaId);
+    $ins = $pdo->prepare('INSERT INTO sync_queue (room_id, media_id, title, kind, duration_ms, added_at) VALUES (?, ?, ?, ?, ?, NOW())');
+    foreach ($queueIds as $qid) {
+        $qrow = $qid === $mediaId ? $row : user_can_use_media($uid, $qid);
+        if ($qrow === null) continue;
+        $ins->execute([$roomId, (int)$qrow['id'], (string)$qrow['title'], (string)$qrow['kind'], (int)$qrow['duration_ms']]);
+    }
     $room = $pdo->query('SELECT * FROM sync_rooms WHERE id = ' . $roomId)->fetch();
     stat_bump('sync_room');
     respond(['ok' => true, 'room' => sync_state_for($room, $uid)]);
@@ -1174,6 +1429,51 @@ if ($path === '/api/sync/state' && $method === 'GET') {
     respond(['ok' => true, 'room' => sync_state_for($room, $uid, $guestKey)]);
 }
 
+/** Room playlist: host can add songs, remove them and jump to one (multi-song rooms). */
+if ($path === '/api/sync/queue' && $method === 'POST') {
+    rate_limit('sync_update', 900, 600);
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $in = body();
+    $code = preg_replace('/[^0-9]/', '', to_english_digits((string)($in['code'] ?? ''))) ?? '';
+    $room = sync_room_by_code($code);
+    if ($room === null) fail('room_not_found', 'اتاق بسته شده است.', 404);
+    if ((int)$room['host_id'] !== $uid) fail('forbidden', 'فقط میزبان اتاق می‌تواند صف پخش را تغییر دهد.', 403);
+    $action = (string)($in['action'] ?? 'add');
+    $pdo = db();
+    if ($action === 'add') {
+        $mediaId = (int)($in['media_id'] ?? 0);
+        $row = user_can_use_media($uid, $mediaId);
+        if ($row === null) fail('not_found', 'رسانه پیدا نشد.', 404);
+        if ((string)$row['kind'] === 'video') fail('invalid_type', 'در اتاق آهنگ، فقط آهنگ می‌شود به صف اضافه کرد.', 415);
+        $cnt = $pdo->prepare('SELECT COUNT(*) FROM sync_queue WHERE room_id = ?');
+        $cnt->execute([$room['id']]);
+        if ((int)$cnt->fetchColumn() >= 50) fail('queue_full', 'صف اتاق پر است (حداکثر ۵۰ آهنگ).', 400);
+        $pdo->prepare('INSERT INTO sync_queue (room_id, media_id, title, kind, duration_ms, added_at) VALUES (?, ?, ?, ?, ?, NOW())')
+            ->execute([$room['id'], (int)$row['id'], (string)$row['title'], (string)$row['kind'], (int)$row['duration_ms']]);
+    } elseif ($action === 'remove') {
+        $pdo->prepare('DELETE FROM sync_queue WHERE id = ? AND room_id = ?')
+            ->execute([(int)($in['id'] ?? 0), $room['id']]);
+    } elseif ($action === 'play') {
+        $stmt = $pdo->prepare('SELECT * FROM sync_queue WHERE id = ? AND room_id = ? LIMIT 1');
+        $stmt->execute([(int)($in['id'] ?? 0), $room['id']]);
+        $q = $stmt->fetch();
+        if (!$q) fail('not_found', 'این آهنگ در صف اتاق نیست.', 404);
+        $row = media_row((int)$q['media_id']);
+        if ($row === null) fail('not_found', 'این رسانه دیگر در دسترس نیست.', 404);
+        $nowMs = (int)(microtime(true) * 1000);
+        $pdo->prepare(
+            'UPDATE sync_state SET media_id = ?, title = ?, kind = ?, position_ms = 0, duration_ms = ?,
+                    playing = 1, version = version + 1, updated_at_ms = ? WHERE room_id = ?'
+        )->execute([(int)$row['id'], (string)$row['title'], (string)$row['kind'], (int)$row['duration_ms'], $nowMs, $room['id']]);
+        $pdo->prepare('UPDATE sync_rooms SET media_id = ?, updated_at = NOW() WHERE id = ?')->execute([(int)$row['id'], $room['id']]);
+    } elseif ($action === 'clear') {
+        $pdo->prepare('DELETE FROM sync_queue WHERE room_id = ?')->execute([$room['id']]);
+    }
+    $room = $pdo->query('SELECT * FROM sync_rooms WHERE id = ' . (int)$room['id'])->fetch();
+    respond(['ok' => true, 'room' => sync_state_for($room, $uid)]);
+}
+
 if ($path === '/api/sync/update' && $method === 'POST') {
     rate_limit('sync_update', 900, 600);
     $user = require_user();
@@ -1215,6 +1515,27 @@ if ($path === '/api/sync/update' && $method === 'POST') {
         // Host heartbeat: the real position and play/pause at the same moment.
         if ($reqPos !== null) $pos = $reqPos;
         if (isset($in['playing'])) $playing = ((bool)$in['playing']) ? 1 : 0;
+    } elseif ($action === 'next' || $action === 'prev') {
+        // Host skips to the next/previous song of the room playlist.
+        $queue = sync_queue_for((int)$room['id']);
+        if (!$queue) fail('queue_empty', 'صف اتاق خالی است؛ اول آهنگی به صف اضافه کن.', 400);
+        $cur = -1;
+        foreach ($queue as $qi => $q) {
+            if ((int)$q['media_id'] === $mediaId) { $cur = $qi; break; }
+        }
+        $count = count($queue);
+        $next = $action === 'next'
+            ? ($cur < 0 ? 0 : ($cur + 1) % $count)
+            : ($cur < 0 ? $count - 1 : ($cur - 1 + $count) % $count);
+        $pick = $queue[$next];
+        $row = media_row((int)$pick['media_id']);
+        if ($row === null) fail('not_found', 'رسانه پیدا نشد.', 404);
+        $mediaId = (int)$row['id'];
+        $title = (string)$row['title'];
+        $kind = (string)$row['kind'];
+        $duration = (int)$row['duration_ms'];
+        $pos = 0;
+        $playing = isset($in['playing']) ? ((bool)$in['playing'] ? 1 : 0) : 1;
     } elseif ($action === 'track') {
         $newId = (int)($in['media_id'] ?? 0);
         $row = user_can_use_media($uid, $newId);

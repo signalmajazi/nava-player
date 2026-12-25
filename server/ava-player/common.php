@@ -479,8 +479,13 @@ function media_public_base(): string {
 }
 
 function media_public(array $row): array {
-    $url = media_public_base() . '/' . $row['token'];
-    $url .= '.' . pathinfo((string)($row['file_name'] ?? ''), PATHINFO_EXTENSION);
+    $storedUrl = trim((string)($row['public_url'] ?? ''));
+    if ($storedUrl !== '') {
+        $url = $storedUrl;
+    } else {
+        $url = media_public_base() . '/' . $row['token'];
+        $url .= '.' . pathinfo((string)($row['file_name'] ?? ''), PATHINFO_EXTENSION);
+    }
     return [
         'id' => (int)$row['id'],
         'title' => (string)$row['title'],
@@ -534,4 +539,239 @@ function media_quota_add(int $userId, int $bytes): void {
         'INSERT INTO media_quota (user_id, month, used_bytes) VALUES (?, ?, ?)
          ON DUPLICATE KEY UPDATE used_bytes = used_bytes + VALUES(used_bytes)'
     )->execute([$userId, date('Y-m'), $bytes]);
+}
+
+/* ---------------- Download host (FTP) ---------------- */
+
+/** Reads the FTP settings that the admin panel saves. */
+function ftp_config(): array {
+    $port = (int)preg_replace('/[^0-9]/', '', to_english_digits(setting('ftp_port', '21')));
+    if ($port < 1 || $port > 65535) $port = 21;
+    $path = '/' . trim(setting('ftp_base_path', '/www/ava'), '/');
+    if ($path === '/') $path = '/www/ava';
+    $public = rtrim(trim(setting('dl_public_url')), '/');
+    // The FTP path starts with /www, but a public download link never contains www:
+    // strip a leading www. from the host and a /www segment from the path.
+    $public = preg_replace('~^(https?://)www\.~i', '$1', $public) ?? $public;
+    $public = preg_replace('~^(https?://[^/]+)/www(?=/|$)~i', '$1', $public) ?? $public;
+    $public = preg_replace('~^(https?://[^/]+)/www(?=/|$)~i', '$1', $public) ?? $public;
+    return [
+        'enabled' => setting('ftp_enabled') === '1',
+        'host' => trim(setting('ftp_host', 'hostdl.co')),
+        'port' => $port,
+        'user' => trim(setting('ftp_user')),
+        'pass' => (string)setting('ftp_pass'),
+        'path' => $path,
+        'public' => $public,
+    ];
+}
+
+/** Returns a human-readable problem with the saved FTP settings, or null when ready. */
+function ftp_problem(array $c): ?string {
+    if ($c['host'] === '') return 'هاست FTP خالی است.';
+    if ($c['user'] === '') return 'نام کاربری FTP خالی است.';
+    if ($c['pass'] === '') return 'رمز FTP خالی است.';
+    if (!function_exists('ftp_connect')) return 'افزونهٔ FTP روی سرور PHP فعال نیست.';
+    return null;
+}
+
+/**
+ * Connects, logs in and enters the base path (creating it if needed).
+ * Returns [$connection, error]; on failure the first item is null.
+ */
+function ftp_open(array $c) {
+    $problem = ftp_problem($c);
+    if ($problem !== null) return [null, $problem];
+    $conn = @ftp_connect($c['host'], $c['port'], 8);
+    if (!$conn) {
+        return [null, 'اتصال به ' . $c['host'] . ':' . $c['port'] . ' برقرار نشد (هاست، پورت یا DNS را بررسی کن).'];
+    }
+    if (!@ftp_login($conn, $c['user'], $c['pass'])) {
+        @ftp_close($conn);
+        return [null, 'نام کاربری یا رمز FTP پذیرفته نشد.'];
+    }
+    @ftp_set_option($conn, FTP_TIMEOUT_SEC, 20);
+    @ftp_pasv($conn, true);
+    if (!@ftp_chdir($conn, $c['path'])) {
+        $parts = array_values(array_filter(explode('/', trim($c['path'], '/')), static fn($p) => $p !== ''));
+        @ftp_chdir($conn, '/');
+        $made = '';
+        foreach ($parts as $part) {
+            if (@ftp_chdir($conn, $part)) {
+                $made .= '/' . $part;
+                continue;
+            }
+            if (@ftp_mkdir($conn, $part)) {
+                @ftp_chdir($conn, $part);
+                $made .= '/' . $part;
+                continue;
+            }
+            @ftp_close($conn);
+            return [null, 'مسیر «' . $c['path'] . '» روی هاست پیدا نشد و ساخته هم نشد (تا «' . ($made ?: '/') . '»).'];
+        }
+    }
+    return [$conn, ''];
+}
+
+/**
+ * Tests the FTP connection and one real upload, then verifies the file over HTTP.
+ * Returns ['ok' => bool, 'at' => string, 'steps' => [['title','ok','detail'], ...]].
+ */
+function ftp_test(array $c, bool $upload, bool $publicCheck): array {
+    $steps = [];
+    $at = date('Y-m-d H:i:s');
+    [$conn, $err] = ftp_open($c);
+    if (!$conn) {
+        return ['ok' => false, 'at' => $at, 'steps' => [
+            ['title' => 'اتصال و ورود', 'ok' => false, 'detail' => $err],
+        ]];
+    }
+    $steps[] = ['title' => 'اتصال و ورود', 'ok' => true, 'detail' => $c['host'] . ':' . $c['port'] . ' — مسیر ' . $c['path']];
+    if (!$upload) {
+        @ftp_close($conn);
+        $ok = true;
+        foreach ($steps as $st) $ok = $ok && $st['ok'];
+        return ['ok' => $ok, 'at' => $at, 'steps' => $steps];
+    }
+
+    // Fixed name: if the host does not allow deleting over FTP, each run just
+    // overwrites the same test file instead of piling up leftovers.
+    $name = 'ava-connection-test.txt';
+    $tmp = @tempnam(sys_get_temp_dir(), 'avaftp');
+    if ($tmp === false) {
+        @ftp_close($conn);
+        $steps[] = ['title' => 'ساخت فایل آزمایشی', 'ok' => false, 'detail' => 'فایل موقت روی سرور ساخته نشد.'];
+        return ['ok' => false, 'at' => $at, 'steps' => $steps];
+    }
+    // ~512 KB so the measured speed is meaningful.
+    $payload = str_repeat("AVA Player download-host upload test " . date('c') . "\n", 12000);
+    @file_put_contents($tmp, $payload);
+    $bytes = (int)strlen($payload);
+    $t0 = microtime(true);
+    $put = @ftp_put($conn, $name, $tmp, FTP_BINARY);
+    $ms = max(1, (int)round((microtime(true) - $t0) * 1000));
+    if (!$put) {
+        @unlink($tmp);
+        @ftp_close($conn);
+        $steps[] = ['title' => 'آپلود آزمایشی', 'ok' => false, 'detail' => 'ارسال فایل به هاست انجام نشد (دسترسی نوشتن پوشه را بررسی کن).'];
+        return ['ok' => false, 'at' => $at, 'steps' => $steps];
+    }
+    $size = (int)@ftp_size($conn, $name);
+    // Some hosts report -1 for size on an existing overwritten file; only fail
+    // when the reported size is a real mismatch.
+    $sizeOk = $size < 0 || $size === $bytes;
+    $speed = (int)round($bytes / 1024 / ($ms / 1000));
+    $steps[] = [
+        'title' => 'آپلود آزمایشی',
+        'ok' => $sizeOk,
+        'detail' => $sizeOk
+            ? 'فایل ' . format_bytes($bytes) . ' در ' . $ms . ' میلی‌ثانیه (' . number_format($speed) . ' کیلوبایت بر ثانیه)'
+            : 'حجم فایل روی هاست با فایل اصلی یکسان نیست (' . $size . ' از ' . $bytes . ' بایت).',
+    ];
+    $uploadOk = $sizeOk;
+    @unlink($tmp);
+
+    $publicOk = null;
+    if ($publicCheck && $c['public'] !== '') {
+        $url = $c['public'] . '/' . $name;
+        $code = 0;
+        $body = false;
+        if (function_exists('curl_init')) {
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_CONNECTTIMEOUT => 8,
+                CURLOPT_TIMEOUT => 15,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 3,
+                CURLOPT_SSL_VERIFYPEER => false,
+            ]);
+            $body = curl_exec($ch);
+            $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+        } else {
+            $ctx = stream_context_create(['http' => ['timeout' => 15, 'ignore_errors' => true]]);
+            $body = @file_get_contents($url, false, $ctx);
+            if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
+                $code = (int)$m[1];
+            }
+        }
+        $served = $code >= 200 && $code < 300 && is_string($body) && str_contains($body, 'AVA Player download-host');
+        $publicOk = $served;
+        $steps[] = [
+            'title' => 'دسترسی عمومی لینک دانلود',
+            'ok' => $served,
+            'detail' => $served
+                ? 'لینک «' . $url . '» فایل آزمایشی را درست برگرداند (کد ' . $code . ').'
+                : 'لینک «' . $url . '» قابل دسترسی نیست (کد ' . $code . '). اتصال و آپلود FTP سالم است ولی این آدرس به پوشهٔ ' . $c['path'] . ' وصل نیست؛ آدرس عمومی/دامنه یا ساب‌دامین را در پنل هاست بررسی کن.',
+        ];
+    } elseif ($publicCheck) {
+        $publicOk = false;
+        $steps[] = ['title' => 'دسترسی عمومی لینک دانلود', 'ok' => false, 'detail' => 'آدرس عمومی دانلود خالی است.'];
+    }
+
+    // Hosts that allow upload but not delete over FTP are common; overwriting
+    // the fixed test file is enough, so cleanup never fails the whole test.
+    $deleted = (bool)@ftp_delete($conn, $name);
+    if (!$deleted) {
+        $raw = @ftp_raw($conn, 'DELE ' . $name);
+        $deleted = is_array($raw) && isset($raw[0]) && str_starts_with((string)$raw[0], '250');
+    }
+    $steps[] = [
+        'title' => 'پاک‌سازی فایل آزمایشی',
+        'ok' => true,
+        'detail' => $deleted
+            ? 'فایل آزمایشی از هاست حذف شد.'
+            : 'هاست اجازهٔ حذف از طریق FTP نداد؛ در پنل هاست (جزئیات سرویس «هاست دانلود») دسترسی Delete را باز کن، یا فایل‌های آزمایشی با نام ثابت هر بار بازنویسی می‌شوند.',
+    ];
+    @ftp_close($conn);
+    // Connection + real upload decide the main status; the public link is
+    // reported separately as a warning when it is not served.
+    $coreOk = $uploadOk;
+    $warning = ($publicOk === false) ? 'اتصال و آپلود FTP سالم است، ولی لینک عمومی دانلود در دسترس نیست.' : '';
+    return ['ok' => $coreOk, 'public_ok' => $publicOk, 'warning' => $warning, 'at' => $at, 'steps' => $steps];
+}
+
+function ftp_last_result(): ?array {
+    $raw = setting('ftp_last_result');
+    if ($raw === '') return null;
+    $j = json_decode($raw, true);
+    return is_array($j) ? $j : null;
+}
+
+function ftp_save_result(array $res): void {
+    db()->prepare('INSERT INTO settings (name, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)')
+        ->execute(['ftp_last_result', json_encode($res, JSON_UNESCAPED_UNICODE)]);
+}
+
+/**
+ * True only when the download host is enabled AND the last real test showed the
+ * public link actually serves the uploaded file. Media is moved to the download
+ * host only in that case; otherwise it stays on our own /media/ host.
+ */
+function ftp_public_ready(): bool {
+    $c = ftp_config();
+    if (!$c['enabled'] || $c['public'] === '') return false;
+    $last = ftp_last_result();
+    return $last !== null && !empty($last['ok']) && (($last['public_ok'] ?? null) === true);
+}
+
+/**
+ * Uploads a stored media file to the download host over FTP and returns its
+ * public URL, or null when FTP is not ready / the upload failed.
+ */
+function media_ftp_store(string $localPath, string $storedName): ?string {
+    if (!is_file($localPath) || !ftp_public_ready()) return null;
+    $c = ftp_config();
+    [$conn, $err] = ftp_open($c);
+    if (!$conn) return null;
+    $ok = (bool)@ftp_put($conn, $storedName, $localPath, FTP_BINARY);
+    if ($ok) {
+        $remoteSize = (int)@ftp_size($conn, $storedName);
+        $localSize = (int)@filesize($localPath);
+        if ($remoteSize >= 0 && $remoteSize !== $localSize) $ok = false;
+    }
+    @ftp_close($conn);
+    if (!$ok) return null;
+    return rtrim($c['public'], '/') . '/' . rawurlencode($storedName);
 }

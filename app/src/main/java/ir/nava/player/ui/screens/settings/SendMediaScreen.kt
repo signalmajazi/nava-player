@@ -3,8 +3,6 @@ package ir.nava.player.ui.screens.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.nava.player.data.AccountApi
 import ir.nava.player.data.AccountStore
+import ir.nava.player.data.UploadCenter
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.ConnectedPlayerDock
@@ -103,7 +103,6 @@ fun SendMediaScreen(
     val context = LocalContext.current
     val store = remember { AccountStore(context) }
     val scope = rememberCoroutineScope()
-    val handler = remember { Handler(Looper.getMainLooper()) }
     val revision = AccountStore.revision
     val loggedIn = remember(revision) { store.loggedIn }
     val subActive = remember(revision) { store.subActive }
@@ -133,10 +132,14 @@ fun SendMediaScreen(
     var libraryQuery by remember { mutableStateOf("") }
     val picked = remember { mutableStateListOf<PickedItem>() }
 
-    // Upload progress + auto-made codes.
-    var uploadInfo by remember { mutableStateOf<UploadProgressInfo?>(null) }
-    val uploadCancel = remember { AtomicBoolean(false) }
-    var sending by remember { mutableStateOf(false) }
+    // Upload progress + auto-made codes. Uploads run in UploadCenter so leaving
+    // the screen or opening the full player never stops them.
+    val uploadInfo by UploadCenter.progress.collectAsState()
+    val sending by UploadCenter.busy.collectAsState()
+    val screenAlive = remember { AtomicBoolean(true) }
+    DisposableEffect(Unit) {
+        onDispose { screenAlive.set(false) }
+    }
     var makingRoomFor by remember { mutableStateOf(0) }
     val generatedCodes = remember { mutableStateListOf<AccountApi.ApiShareCode>() }
     var creatingCodeFor by remember { mutableStateOf(0) }
@@ -265,25 +268,29 @@ fun SendMediaScreen(
             showNotice("برای ارسال رسانه اول اشتراک فعال بگیر.", true)
             return
         }
-        uploadCancel.set(false)
-        sending = true
+        UploadCenter.cancel.set(false)
         showNotice(null)
-        scope.launch {
+        UploadCenter.start {
             var okCount = 0
             val failures = ArrayList<String>()
             var createdRoom: AccountApi.ApiRoom? = null
             var stop = false
             for ((idx, item) in items.withIndex()) {
-                if (uploadCancel.get()) {
+                if (UploadCenter.cancel.get()) {
                     stop = true
                     break
                 }
-                uploadInfo = UploadProgressInfo(
-                    title = item.title,
-                    index = idx + 1,
-                    total = items.size,
-                    sentBytes = 0L,
-                    totalBytes = item.sizeBytes
+                var speedBps = 0L
+                var lastSent = 0L
+                var lastAt = System.currentTimeMillis()
+                UploadCenter.setProgress(
+                    UploadProgressInfo(
+                        title = item.title,
+                        index = idx + 1,
+                        total = items.size,
+                        sentBytes = 0L,
+                        totalBytes = item.sizeBytes
+                    )
                 )
                 val result = withContext(Dispatchers.IO) {
                     runCatching {
@@ -296,11 +303,18 @@ fun SendMediaScreen(
                             artist = item.artist.take(110),
                             durationMs = item.durationMs,
                             onProgress = { sent, total ->
-                                handler.post {
-                                    uploadInfo = uploadInfo?.copy(sentBytes = sent, totalBytes = total)
+                                val now = System.currentTimeMillis()
+                                val dt = now - lastAt
+                                if (dt >= 300L && sent >= lastSent) {
+                                    val inst = ((sent - lastSent) * 1000L) / dt
+                                    speedBps = if (speedBps <= 0L) inst else (speedBps * 3 + inst) / 4
+                                    lastSent = sent
+                                    lastAt = now
                                 }
+                                UploadCenter.patchBytes(sent, total, speedBps)
                             },
-                            isCancelled = { uploadCancel.get() }
+                            isCancelled = { UploadCenter.cancel.get() },
+                            onWaiting = { msg -> UploadCenter.patchWaiting(msg) }
                         )
                     }
                 }
@@ -342,12 +356,11 @@ fun SendMediaScreen(
                     }
                 }
             }
-            sending = false
-            uploadInfo = null
             if (okCount > 0) {
                 picked.clear()
                 loadMine()
             }
+            if (!screenAlive.get()) return@start
             val room = createdRoom
             when {
                 room != null -> {
@@ -419,6 +432,25 @@ fun SendMediaScreen(
             )
         } else {
             player.playUrl(item.url, item.title)
+        }
+    }
+
+    /** Plays a picked library item straight in the AVA player, even while uploading. */
+    fun playPicked(item: PickedItem) {
+        if (item.kind == "video") {
+            val video = localVideos.firstOrNull { "video:${it.id}" == item.key }
+            player.pause()
+            if (video != null) {
+                context.startActivity(VideoPlayerActivity.intent(context, video))
+            } else {
+                context.startActivity(
+                    VideoPlayerActivity.intentForUrl(context, item.uri.toString(), item.title, null)
+                )
+            }
+        } else {
+            val track = localTracks.firstOrNull { "track:${it.id}" == item.key }
+            if (track != null) player.playTrack(track)
+            else player.playUrl(item.uri.toString(), item.title)
         }
     }
 
@@ -511,6 +543,133 @@ fun SendMediaScreen(
 
         if (tab == 0) {
             /* ---------------- send ---------------- */
+            // Upload/send comes first, right under the player, so the user sees it
+            // immediately without scrolling.
+            uploadInfo?.let { info ->
+                UploadProgressCard(
+                    info = info,
+                    onCancel = { UploadCenter.cancel.set(true) }
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            if (canUpload) {
+                SettingsGroup(title = "ارسال و آپلود") {
+                    if (picked.isEmpty() && !sending) {
+                        Text(
+                            text = "از کتابخانهٔ پایین آهنگ یا فیلم انتخاب کن؛ همین‌جا دکمهٔ آپلود ظاهر می‌شود و پیشرفت با درصد، مگابایت و سرعت نشان داده می‌شود.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = if (sending) "در حال آپلود است؛ اگر اینترنت قطع شود متوقف نمی‌شود و خودکار ادامه می‌یابد."
+                            else "برای هر فایل جداگانه آپلود می‌شود و کد شش‌رقمی خودکار می‌گیرد. برای ساختن اتاق فقط یک مورد انتخاب کن.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        picked.toList().forEachIndexed { index, item ->
+                            if (index > 0) Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (item.kind == "video") Icons.Filled.Movie else Icons.Filled.Audiotrack,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOf(
+                                            if (item.kind == "video") "فیلم" else "آهنگ",
+                                            item.artist,
+                                            shortDuration(item.durationMs)
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(32.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(MaterialTheme.colorScheme.surface)
+                                        .clickable { playPicked(item) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PlayArrow,
+                                        contentDescription = "پخش همین آهنگ",
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = "حذف",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !sending) { togglePick(item) }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        ActionButton(
+                            text = if (sending) "در حال آپلود…" else "آپلود و ساختن کد خودکار (${toPersianDigits(picked.size.toString())})",
+                            enabled = !sending
+                        ) { uploadPicked(picked.toList(), asRoom = false) }
+                        if (picked.size == 1) {
+                            Spacer(Modifier.height(8.dp))
+                            ActionButton(
+                                text = if (sending) "در حال ساختن اتاق…" else "ساختن اتاق و گرفتن کد اتاق",
+                                enabled = !sending,
+                                secondary = true
+                            ) { uploadPicked(picked.toList(), asRoom = true) }
+                        }
+                        if (sending) {
+                            Spacer(Modifier.height(8.dp))
+                            ActionButton(
+                                text = "لغو آپلود",
+                                enabled = true,
+                                secondary = true
+                            ) { UploadCenter.cancel.set(true) }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "پاک کردن انتخاب‌ها",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable(enabled = !sending) { picked.clear() }
+                                .padding(vertical = 6.dp),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
             SettingsGroup(title = "سهمیهٔ ارسال") {
                 val q = quota
                 if (q != null && q.limitBytes > 0L) {
@@ -553,15 +712,6 @@ fun SendMediaScreen(
                 }
             }
             Spacer(Modifier.height(14.dp))
-
-            // Live upload progress
-            uploadInfo?.let { info ->
-                UploadProgressCard(
-                    info = info,
-                    onCancel = { uploadCancel.set(true) }
-                )
-                Spacer(Modifier.height(14.dp))
-            }
 
             if (!uploadAllowed) {
                 SettingsGroup(title = "ارسال رسانه") {
@@ -809,91 +959,6 @@ fun SendMediaScreen(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-
-                if (picked.isNotEmpty()) {
-                    SettingsGroup(title = "آمادهٔ ارسال (${toPersianDigits(picked.size.toString())})") {
-                        Text(
-                            text = "برای هر فایل جداگانه آپلود می‌شود و کد شش‌رقمی خودکار می‌گیرد. برای ساختن اتاق فقط یک مورد انتخاب کن.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        picked.toList().forEachIndexed { index, item ->
-                            if (index > 0) Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = if (item.kind == "video") Icons.Filled.Movie else Icons.Filled.Audiotrack,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = listOf(
-                                            if (item.kind == "video") "فیلم" else "آهنگ",
-                                            item.artist,
-                                            shortDuration(item.durationMs)
-                                        ).filter { it.isNotBlank() }.joinToString(" · "),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = "حذف",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.error,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .clickable(enabled = !sending) { togglePick(item) }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        ActionButton(
-                            text = if (sending) "در حال آپلود…" else "آپلود و ساختن کد خودکار (${toPersianDigits(picked.size.toString())})",
-                            enabled = !sending && !uploadCancel.get()
-                        ) { uploadPicked(picked.toList(), asRoom = false) }
-                        if (picked.size == 1) {
-                            Spacer(Modifier.height(8.dp))
-                            ActionButton(
-                                text = if (sending) "در حال ساختن اتاق…" else "ساختن اتاق و گرفتن کد اتاق",
-                                enabled = !sending,
-                                secondary = true
-                            ) { uploadPicked(picked.toList(), asRoom = true) }
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "پاک کردن انتخاب‌ها",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable(enabled = !sending) { picked.clear() }
-                                .padding(vertical = 6.dp),
-                            textAlign = TextAlign.Center
-                        )
-                    }
-                    Spacer(Modifier.height(14.dp))
-                }
             }
 
             /* ---------------- my uploaded media ---------------- */
@@ -1130,7 +1195,7 @@ private fun PickableRow(
                 .size(34.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(MaterialTheme.colorScheme.surface)
-                .clickable(enabled = enabled) { onPlay() },
+                .clickable { onPlay() },
             contentAlignment = Alignment.Center
         ) {
             Icon(

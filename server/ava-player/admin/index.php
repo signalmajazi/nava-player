@@ -321,7 +321,7 @@ if ($action === 'change_password') {
 }
 
 if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant_sub', 'revoke_sub',
-    'user_delete', 'user_rename', 'device_delete', 'sms_test', 'sms_check',
+    'user_delete', 'user_rename', 'device_delete', 'sms_test', 'sms_check', 'ftp_test', 'ftp_upload',
     'plan_save', 'plan_delete', 'plan_toggle', 'gift_delete', 'media_delete', 'share_delete', 'sync_close'], true)) {
     check_csrf();
     $pdo = db();
@@ -510,6 +510,24 @@ if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant
             if ($ok) flash('پیامک آزمایشی به ' . $phone . ' ارسال شد (کد: ' . $code . ').');
             else flash('ارسال پیامک ناموفق بود (کد ' . $http . '): ' . $detail, true);
         }
+    } elseif ($action === 'ftp_test' || $action === 'ftp_upload') {
+        $cfg = ftp_config();
+        $res = ftp_test($cfg, $action === 'ftp_upload', true);
+        ftp_save_result($res);
+        if ($res['ok']) {
+            $warn = (string)($res['warning'] ?? '');
+            flash(($action === 'ftp_upload'
+                ? 'اتصال و آپلود آزمایشی FTP درست انجام شد.'
+                : 'اتصال به میزبان دانلود برقرار است.') . ($warn !== '' ? ' ' . $warn : ''));
+        } else {
+            $bad = null;
+            foreach ($res['steps'] as $st) {
+                if (!$st['ok']) { $bad = $st; break; }
+            }
+            flash(($action === 'ftp_upload' ? 'آپلود آزمایشی ناموفق بود: ' : 'اتصال FTP ناموفق بود: ')
+                . ($bad ? $bad['title'] . ' — ' . $bad['detail'] : 'خطای نامشخص'), true);
+        }
+        $back = 'ftp';
     } elseif ($action === 'sms_check') {
         $pattern = trim(setting('sms_otp_pattern'));
         $res = ippanel_get_pattern($pattern);
@@ -537,7 +555,7 @@ if (in_array($action, ['create_redeem', 'toggle_redeem', 'delete_redeem', 'grant
 function panel_css(): string {
     return <<<'CSS'
 * { box-sizing: border-box; }
-:root { --bg:#f4f6fb; --card:#ffffff; --text:#101828; --muted:#667085; --line:#e4e7ec; --brand:#2563eb; --brand-soft:#eff4ff; --ok:#067647; --ok-bg:#ecfdf3; --err:#b42318; --err-bg:#fef3f2; --warn:#b54708; --warn-bg:#fffaeb; }
+:root { --bg:#f2f5fa; --card:#ffffff; --text:#101828; --muted:#667085; --line:#dce4ef; --brand:#2f6fed; --brand-soft:#eef3fe; --ok:#067647; --ok-bg:#ecfdf3; --err:#b42318; --err-bg:#fef3f2; --warn:#b54708; --warn-bg:#fffaeb; }
 html, body { margin:0; padding:0; }
 body { font-family: Vazirmatn, "IRANSansX", "IRANSans", Tahoma, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); font-size:14px; line-height:1.7; }
 a { color:var(--brand); text-decoration:none; }
@@ -546,7 +564,7 @@ h1 { font-size:20px; } h2 { font-size:16px; } h3 { font-size:14px; }
 .layout { display:flex; min-height:100vh; }
 .sidebar { width:248px; flex:0 0 248px; background:#fff; border-left:1px solid var(--line); padding:18px 14px; position:sticky; top:0; height:100vh; overflow-y:auto; }
 .sidebar .brand { display:flex; align-items:center; gap:10px; padding:6px 8px 16px; margin-bottom:10px; border-bottom:1px solid var(--line); }
-.brand-mark { width:38px; height:38px; border-radius:12px; background:linear-gradient(135deg,#2563eb,#60a5fa); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; }
+.brand-mark { width:38px; height:38px; border-radius:12px; background:linear-gradient(135deg,#2f6fed,#0e9f9f); color:#fff; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:18px; }
 .sidebar .brand b { font-size:15px; display:block; }
 .sidebar .brand small { color:var(--muted); font-size:11px; }
 .nav-title { font-size:11px; color:#98a2b3; margin:14px 10px 6px; font-weight:700; letter-spacing:.3px; }
@@ -569,20 +587,20 @@ h1 { font-size:20px; } h2 { font-size:16px; } h3 { font-size:14px; }
 .stat .label { color:var(--muted); font-size:12.5px; margin-bottom:6px; }
 .stat .value { font-size:26px; font-weight:800; letter-spacing:-.5px; }
 .stat .sub { color:var(--muted); font-size:11.5px; margin-top:4px; }
-.stat.blue { border-top:3px solid #2563eb; }
+.stat.blue { border-top:3px solid #2f6fed; }
 .stat.green { border-top:3px solid #12b76a; }
 .stat.orange { border-top:3px solid #f79009; }
-.stat.purple { border-top:3px solid #7a5af8; }
+.stat.purple { border-top:3px solid #0e9f9f; }
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
 .grid3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:16px; }
 label { display:block; margin:14px 0 6px; font-size:13px; color:#344054; font-weight:600; }
 input[type=text], input[type=password], input[type=number], textarea, select { width:100%; padding:10px 12px; border-radius:10px; border:1px solid #d0d5dd; background:#fff; color:var(--text); font-family:inherit; font-size:13.5px; transition:border-color .15s, box-shadow .15s; }
-input:focus, textarea:focus, select:focus { outline:none; border-color:#84adff; box-shadow:0 0 0 3px rgba(37,99,235,.12); }
+input:focus, textarea:focus, select:focus { outline:none; border-color:#7fb0ff; box-shadow:0 0 0 3px rgba(37,99,235,.12); }
 textarea { min-height:88px; resize:vertical; }
 .hint { font-size:12px; color:var(--muted); margin-top:5px; }
 .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:9px 16px; border:1px solid transparent; border-radius:10px; font-family:inherit; font-size:13.5px; font-weight:600; cursor:pointer; transition:background .15s, border-color .15s; }
 .btn.primary { background:var(--brand); color:#fff; }
-.btn.primary:hover { background:#1d4ed8; }
+.btn.primary:hover { background:#2259c9; }
 .btn.ghost { background:#fff; border-color:#d0d5dd; color:#344054; }
 .btn.ghost:hover { background:#f9fafb; }
 .btn.danger { background:#fff; border-color:#fda29b; color:var(--err); }
@@ -596,18 +614,18 @@ textarea { min-height:88px; resize:vertical; }
 .alert.ok { background:var(--ok-bg); border-color:#abefc6; color:var(--ok); }
 .alert.err { background:var(--err-bg); border-color:#fecdca; color:var(--err); }
 .alert.warn { background:var(--warn-bg); border-color:#fedf89; color:var(--warn); }
-.alert.info { background:var(--brand-soft); border-color:#c7d7fe; color:#1d4ed8; }
+.alert.info { background:var(--brand-soft); border-color:#c7d9ff; color:#2259c9; }
 .table-wrap { overflow-x:auto; margin:0 -4px; }
 table { width:100%; border-collapse:collapse; font-size:13px; }
 th { text-align:right; padding:10px 10px; color:var(--muted); font-weight:600; font-size:12px; background:#f9fafb; border-bottom:1px solid var(--line); white-space:nowrap; }
 td { text-align:right; padding:10px 10px; border-bottom:1px solid #f2f4f7; vertical-align:middle; }
 tr:last-child td { border-bottom:0; }
-tbody tr:hover { background:#fafbff; }
+tbody tr:hover { background:#ffffff; }
 .pill { display:inline-block; padding:2px 9px; border-radius:99px; font-size:11.5px; font-weight:600; white-space:nowrap; }
 .pill.ok { background:var(--ok-bg); color:var(--ok); }
 .pill.off { background:var(--err-bg); color:var(--err); }
 .pill.warn { background:var(--warn-bg); color:var(--warn); }
-.pill.info { background:var(--brand-soft); color:#1d4ed8; }
+.pill.info { background:var(--brand-soft); color:#2259c9; }
 .ltr { direction:ltr; text-align:left; }
 .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px; direction:ltr; }
 .muted { color:var(--muted); }
@@ -616,13 +634,13 @@ tbody tr:hover { background:#fafbff; }
 .bars { display:flex; align-items:flex-end; gap:8px; height:140px; padding:8px 4px 0; }
 .bar-col { flex:1; display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end; }
 .bar-pair { display:flex; align-items:flex-end; gap:2px; height:100px; width:100%; justify-content:center; }
-.bar { width:38%; max-width:12px; border-radius:4px 4px 0 0; background:#60a5fa; min-height:2px; }
+.bar { width:38%; max-width:12px; border-radius:4px 4px 0 0; background:#0e9f9f; min-height:2px; }
 .bar.b2 { background:#12b76a; }
 .bar-label { font-size:10px; color:#98a2b3; direction:ltr; }
 .legend { display:flex; gap:14px; font-size:12px; color:var(--muted); }
 .legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-left:5px; vertical-align:middle; }
 .checklist { list-style:none; padding:0; margin:0; }
-.checklist li { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px dashed #eef0f4; font-size:13px; }
+.checklist li { display:flex; align-items:center; gap:8px; padding:7px 0; border-bottom:1px dashed #eef3fe; font-size:13px; }
 .checklist li:last-child { border-bottom:0; }
 .chk { width:18px; height:18px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; font-size:11px; flex:0 0 18px; }
 .chk.on { background:var(--ok-bg); color:var(--ok); }
@@ -630,7 +648,7 @@ tbody tr:hover { background:#fafbff; }
 details summary { cursor:pointer; color:var(--brand); font-size:12px; list-style:none; }
 details summary::-webkit-details-marker { display:none; }
 details[open] summary { margin-bottom:8px; }
-.login-body { min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(160deg,#eef4ff 0%,#f7f9fc 45%,#eef7f2 100%); padding:20px; }
+.login-body { min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(160deg,#f4f7fc 0%,#f4f7fc 45%,#eef7f2 100%); padding:20px; }
 .login-card { width:100%; max-width:380px; background:#fff; border:1px solid var(--line); border-radius:20px; padding:30px 28px; box-shadow:0 12px 40px rgba(16,24,40,.08); text-align:center; }
 .login-card .brand-mark { margin:0 auto 14px; width:52px; height:52px; font-size:24px; border-radius:16px; }
 .login-card h1 { font-size:19px; margin-bottom:4px; }
@@ -1683,6 +1701,88 @@ $q = trim((string)($_GET['q'] ?? ''));
           <div class="row" style="margin-top:16px"><button class="btn primary" type="submit">ذخیره</button></div>
         </form>
       </div>
+      <?php if ($current === 'ftp'):
+        $ftpCfg = ftp_config();
+        $ftpLast = ftp_last_result();
+        $ftpProblem = ftp_problem($ftpCfg);
+        $ftpSavedAt = (string)($ftpLast['at'] ?? '');
+        $ftpOk = !empty($ftpLast['ok']);
+        $ftpPublicOk = $ftpLast['public_ok'] ?? null;
+      ?>
+      <div class="card" style="margin-top:16px">
+        <div class="card-head">
+          <h2>وضعیت اتصال میزبان دانلود</h2>
+          <?php if ($ftpLast): ?>
+            <?php if ($ftpOk && $ftpPublicOk === false): ?>
+              <span class="pill warn">آپلود سالم · لینک عمومی ناموفق</span>
+            <?php else: ?>
+              <span class="pill <?= $ftpOk ? 'ok' : 'off' ?>"><?= $ftpOk ? 'آخرین تست موفق' : 'آخرین تست ناموفق' ?></span>
+            <?php endif; ?>
+          <?php else: ?>
+            <span class="pill warn">هنوز تست نشده</span>
+          <?php endif; ?>
+        </div>
+        <ul class="checklist">
+          <li>
+            <span class="chk <?= $ftpProblem === null ? 'on' : 'off' ?>"><?= $ftpProblem === null ? '✓' : '!' ?></span>
+            <?= $ftpProblem === null
+                ? 'تنظیمات کامل است: ' . h($ftpCfg['host']) . ':' . h((string)$ftpCfg['port']) . ' — مسیر ' . h($ftpCfg['path'])
+                : 'تنظیمات ناقص است: ' . h((string)$ftpProblem) ?>
+          </li>
+          <li>
+            <span class="chk <?= $ftpCfg['enabled'] ? 'on' : 'off' ?>"><?= $ftpCfg['enabled'] ? '✓' : '!' ?></span>
+            آپلود FTP <?= $ftpCfg['enabled'] ? 'فعال' : 'غیرفعال' ?> است
+          </li>
+          <li>
+            <span class="chk <?= $ftpCfg['public'] !== '' ? 'on' : 'off' ?>"><?= $ftpCfg['public'] !== '' ? '✓' : '!' ?></span>
+            آدرس عمومی دانلود: <?= $ftpCfg['public'] !== '' ? h($ftpCfg['public']) : 'هنوز تنظیم نشده' ?> (بدون www)
+          </li>
+          <li>
+            <span class="chk <?= ftp_public_ready() ? 'on' : 'off' ?>"><?= ftp_public_ready() ? '✓' : '!' ?></span>
+            <?= ftp_public_ready()
+                ? 'رسانه‌های تازه روی میزبان دانلود آپلود می‌شوند و لینکشان از همین آدرس عمومی است.'
+                : 'رسانه‌های تازه فعلاً روی سرور خودمان می‌مانند؛ برای انتقال به میزبان دانلود باید «تست آپلود واقعی» موفق باشد و لینک عمومی جواب بدهد.' ?>
+          </li>
+          <?php if ($ftpLast && $ftpSavedAt !== ''): ?>
+            <li><span class="chk <?= $ftpOk ? 'on' : 'off' ?>"><?= $ftpOk ? '✓' : '!' ?></span> آخرین تست: <?= h($ftpSavedAt) ?></li>
+          <?php endif; ?>
+          <?php if ($ftpOk && $ftpPublicOk === false): ?>
+            <li><span class="chk off">!</span> <?= h((string)($ftpLast['warning'] ?? 'لینک عمومی دانلود در دسترس نیست.')) ?></li>
+          <?php endif; ?>
+        </ul>
+
+        <?php if ($ftpLast && !empty($ftpLast['steps'])): ?>
+          <div class="table-wrap" style="margin-top:12px">
+            <table>
+              <tr><th>مرحله</th><th>نتیجه</th><th>جزئیات</th></tr>
+              <?php foreach ((array)$ftpLast['steps'] as $st): ?>
+                <tr>
+                  <td><?= h((string)($st['title'] ?? '')) ?></td>
+                  <td><span class="pill <?= !empty($st['ok']) ? 'ok' : 'off' ?>"><?= !empty($st['ok']) ? 'موفق' : 'ناموفق' ?></span></td>
+                  <td class="small"><?= h((string)($st['detail'] ?? '')) ?></td>
+                </tr>
+              <?php endforeach; ?>
+            </table>
+          </div>
+        <?php endif; ?>
+
+        <div class="row" style="margin-top:14px; gap:10px; flex-wrap:wrap">
+          <form method="post" style="display:inline">
+            <input type="hidden" name="action" value="ftp_test">
+            <input type="hidden" name="back" value="ftp">
+            <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+            <button class="btn ghost" type="submit">تست اتصال</button>
+          </form>
+          <form method="post" style="display:inline">
+            <input type="hidden" name="action" value="ftp_upload">
+            <input type="hidden" name="back" value="ftp">
+            <input type="hidden" name="csrf" value="<?= h(csrf()) ?>">
+            <button class="btn primary" type="submit">تست آپلود واقعی</button>
+          </form>
+        </div>
+        <div class="hint">«تست اتصال» فقط ورود به هاست و باز کردن مسیر را بررسی می‌کند. «تست آپلود واقعی» یک فایل آزمایشی حدود ۵۰۰ کیلوبایتی می‌فرستد، حجم آن را روی هاست چک می‌کند، لینک عمومی دانلود را باز می‌کند و بعد فایل آزمایشی را پاک می‌کند. اول «ذخیره» را بزن تا تغییرات همین صفحه ذخیره شود.</div>
+      </div>
+      <?php endif; ?>
       <?php endif; ?>
     <?php endif; ?>
 

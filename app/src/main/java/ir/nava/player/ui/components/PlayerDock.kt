@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
@@ -58,12 +59,21 @@ data class UploadProgressInfo(
     val index: Int,
     val total: Int,
     val sentBytes: Long,
-    val totalBytes: Long
+    val totalBytes: Long,
+    val bytesPerSec: Long = 0L,
+    val waitingMessage: String? = null
 ) {
     val remaining: Int get() = (total - index).coerceAtLeast(0)
     val fraction: Float
         get() = if (totalBytes > 0L) (sentBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
     val percent: Int get() = (fraction * 100f).toInt()
+    val isWaiting: Boolean get() = !waitingMessage.isNullOrBlank()
+    /** Seconds left for the current file, or -1 when it cannot be estimated yet. */
+    val etaSeconds: Long
+        get() {
+            if (bytesPerSec <= 0L || totalBytes <= sentBytes) return -1L
+            return ((totalBytes - sentBytes) / bytesPerSec).coerceAtLeast(1L)
+        }
 }
 
 /**
@@ -284,14 +294,15 @@ fun UploadProgressCard(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = Icons.Filled.GraphicEq,
+                imageVector = if (info.isWaiting) Icons.Filled.CloudOff else Icons.Filled.GraphicEq,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = "در حال آپلود ${dockPersian(info.index.toString())} از ${dockPersian(info.total.toString())}",
+                text = if (info.isWaiting) "در انتظار اتصال اینترنت…"
+                else "در حال آپلود ${dockPersian(info.index.toString())} از ${dockPersian(info.total.toString())}",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -339,7 +350,7 @@ fun UploadProgressCard(
             )
             if (onCancel != null) {
                 Text(
-                    text = "لغو",
+                    text = "لغو آپلود",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.error,
@@ -350,10 +361,39 @@ fun UploadProgressCard(
                 )
             }
         }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = buildString {
+                    if (info.bytesPerSec > 0L) {
+                        append("سرعت: ")
+                        append(dockSpeed(info.bytesPerSec))
+                    }
+                    if (info.etaSeconds > 0L) {
+                        if (isNotEmpty()) append(" · ")
+                        append("زمان باقی‌مانده: ")
+                        append(dockClock(info.etaSeconds * 1000L))
+                    }
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.9f),
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (info.isWaiting) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = info.waitingMessage.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+        }
         Text(
             text = when {
-                info.remaining > 0 -> "${dockPersian(info.remaining.toString())} فایل دیگر مانده"
-                else -> "این آخرین فایل است؛ بعد از آن کدها ساخته می‌شوند"
+                info.remaining > 0 -> "${dockPersian(info.remaining.toString())} فایل دیگر مانده · فقط با لغو خودت متوقف می‌شود"
+                else -> "این آخرین فایل است؛ بعد از آن کدها ساخته می‌شوند · فقط با لغو خودت متوقف می‌شود"
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
@@ -373,6 +413,14 @@ private fun dockMb(bytes: Long): String {
     val mb = bytes / 1048576.0
     return if (mb >= 100.0) dockPersian(String.format(java.util.Locale.US, "%.0f", mb))
     else dockPersian(String.format(java.util.Locale.US, "%.1f", mb))
+}
+
+private fun dockSpeed(bytesPerSec: Long): String {
+    return if (bytesPerSec >= 1048576L) {
+        dockPersian(String.format(java.util.Locale.US, "%.1f", bytesPerSec / 1048576.0)) + " مگابایت بر ثانیه"
+    } else {
+        dockPersian((bytesPerSec / 1024L).coerceAtLeast(1L).toString()) + " کیلوبایت بر ثانیه"
+    }
 }
 
 private fun dockPersian(input: String): String = buildString {

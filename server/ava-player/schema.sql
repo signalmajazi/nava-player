@@ -189,6 +189,7 @@ CREATE TABLE IF NOT EXISTS media_items (
   mime VARCHAR(100) NOT NULL DEFAULT '',
   size_bytes BIGINT UNSIGNED NOT NULL DEFAULT 0,
   duration_ms INT UNSIGNED NOT NULL DEFAULT 0,
+  public_url VARCHAR(255) NOT NULL DEFAULT '',
   created_at DATETIME NOT NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uniq_token (token),
@@ -265,4 +266,17 @@ CREATE TABLE IF NOT EXISTS sync_state (
   version INT UNSIGNED NOT NULL DEFAULT 1,
   updated_at_ms BIGINT UNSIGNED NOT NULL DEFAULT 0,
   PRIMARY KEY (room_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Playlist of songs inside a room (multi-song rooms).
+CREATE TABLE IF NOT EXISTS sync_queue (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  room_id INT UNSIGNED NOT NULL,
+  media_id INT UNSIGNED NOT NULL,
+  title VARCHAR(160) NOT NULL DEFAULT '',
+  kind VARCHAR(8) NOT NULL DEFAULT 'audio',
+  duration_ms BIGINT NOT NULL DEFAULT 0,
+  added_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_room (room_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

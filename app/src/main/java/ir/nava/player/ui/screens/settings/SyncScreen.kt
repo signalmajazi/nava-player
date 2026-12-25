@@ -28,10 +28,13 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +64,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ir.nava.player.data.AccountApi
 import ir.nava.player.data.AccountStore
+import ir.nava.player.data.SyncSession
+import ir.nava.player.data.UploadCenter
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.ConnectedPlayerDock
@@ -75,6 +81,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
+
+/** One song picked for the multi-song room playlist (local file or already uploaded). */
+private data class RoomPick(
+    val key: String,
+    val mediaId: Int = 0,
+    val uri: Uri? = null,
+    val kind: String = "audio",
+    val title: String,
+    val artist: String = "",
+    val durationMs: Long = 0L
+)
 
 /**
  * «پخش همگام»: the host picks a song or film and gets a 6-digit room code.
@@ -101,9 +118,16 @@ fun SyncScreen(
 
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeError by remember { mutableStateOf(false) }
-    var busy by remember { mutableStateOf(false) }
+    var localBusy by remember { mutableStateOf(false) }
+    val uploadBusy by UploadCenter.busy.collectAsState()
+    val busy = localBusy || uploadBusy
 
-    var room by remember { mutableStateOf<AccountApi.ApiRoom?>(null) }
+    var roomState by remember { mutableStateOf<AccountApi.ApiRoom?>(SyncSession.room) }
+    val room = roomState
+    fun setRoom(r: AccountApi.ApiRoom?) {
+        roomState = r
+        SyncSession.room = r
+    }
     var videoCode by remember { mutableStateOf<String?>(null) }
     var videoHost by remember { mutableStateOf(false) }
 
@@ -117,9 +141,11 @@ fun SyncScreen(
     var pickSource by remember { mutableIntStateOf(0) }
     var libraryKind by remember { mutableIntStateOf(0) }
     var libraryQuery by remember { mutableStateOf("") }
-    val handler = remember { Handler(Looper.getMainLooper()) }
-    var uploadInfo by remember { mutableStateOf<UploadProgressInfo?>(null) }
-    val uploadCancel = remember { AtomicBoolean(false) }
+    val uploadInfo by UploadCenter.progress.collectAsState()
+    // Songs selected to build one multi-song room.
+    val roomPicks = remember { mutableStateListOf<RoomPick>() }
+    // Prevents the host auto-next from firing twice for the same song.
+    var autoNextFor by remember { mutableStateOf("") }
     val guestKey = remember { store.guestKey }
     var sharedCode by remember { mutableStateOf<AccountApi.ApiShareCode?>(null) }
     var recentRooms by remember { mutableStateOf<List<AccountApi.ApiRoomSummary>>(emptyList()) }
@@ -175,7 +201,7 @@ fun SyncScreen(
     }
 
     fun enterRoom(r: AccountApi.ApiRoom) {
-        room = r
+        setRoom(r)
         showNotice(if (r.isHost) "اتاق ساخته شد؛ کد را به دوستت بده." else "به اتاق پیوستی؛ پخش با میزبان هماهنگ می‌شود.")
         if (r.isVideo) openVideoRoom(r)
     }
@@ -222,7 +248,7 @@ fun SyncScreen(
     }
 
     /**
-     * Uploads a song or film picked from the app's own library, then either
+     * Uploads to the app's own library, then either
      * opens a shared room for it or makes a 6-digit code to send to a friend.
      */
     fun publishLocal(
@@ -240,47 +266,38 @@ fun SyncScreen(
         }
         busy = true
         uploadCancel.set(false)
-        uploadInfo = UploadProgressInfo(title = title, index = 1, total = 1, sentBytes = 0L, totalBytes = 0L)
         showNotice(null)
+        val pick = RoomPick(key = "local:$uri", uri = uri, kind = kind, title = title, artist = artist, durationMs = durationMs)
         scope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val up = AccountApi.mediaUpload(
-                        token = store.token,
-                        resolver = context.contentResolver,
-                        uri = uri,
-                        kind = kind,
-                        title = title.take(150),
-                        artist = artist.take(110),
-                        durationMs = durationMs,
-                        onProgress = { sent, total ->
-                            handler.post {
-                                uploadInfo = uploadInfo?.copy(sentBytes = sent, totalBytes = total)
-                            }
-                        },
-                        isCancelled = { uploadCancel.get() }
-                    )
-                    if (asRoom) {
-                        Triple(up.media, AccountApi.syncCreate(store.token, up.media.id), null)
-                    } else {
-                        // The upload response already carries the automatic 6-digit code.
-                        val share = up.share ?: AccountApi.mediaSend(store.token, up.media.id)
-                        Triple(up.media, null, share)
-                    }
-                }
-            }
+            val result = uploadRoomPick(pick, 1, 1)
             busy = false
             uploadInfo = null
             result.fold(
-                onSuccess = { (_, createdRoom, share) ->
-                    loadMedia()
-                    when {
-                        createdRoom != null -> enterRoom(createdRoom)
-                        share != null -> {
-                            sharedCode = share
-                            showNotice("کد ${toPersianDigits(share.code)} خودکار ساخته شد؛ برای دوستت بفرست.")
+                onSuccess = { up ->
+                    val follow = withContext(Dispatchers.IO) {
+                        runCatching {
+                            if (asRoom) {
+                                Triple(up.media, AccountApi.syncCreate(store.token, up.media.id), null)
+                            } else {
+                                // The upload response already carries the automatic 6-digit code.
+                                val share = up.share ?: AccountApi.mediaSend(store.token, up.media.id)
+                                Triple(up.media, null, share)
+                            }
                         }
                     }
+                    follow.fold(
+                        onSuccess = { (_, createdRoom, share) ->
+                            loadMedia()
+                            when {
+                                createdRoom != null -> enterRoom(createdRoom)
+                                share != null -> {
+                                    sharedCode = share
+                                    showNotice("کد ${toPersianDigits(share.code)} خودکار ساخته شد؛ برای دوستت بفرست.")
+                                }
+                            }
+                        },
+                        onFailure = { showNotice(it.message ?: "ساختن اتاق یا کد ناموفق بود.", true) }
+                    )
                 },
                 onFailure = { error ->
                     val code = (error as? AccountApi.ApiError)?.code
@@ -295,6 +312,215 @@ fun SyncScreen(
                 }
             )
         }
+    }
+
+    /** Uploads one local file with live speed and network-wait state; never gives up on a drop. */
+    suspend fun uploadRoomPick(item: RoomPick, index: Int, totalFiles: Int): Result<AccountApi.ApiUploadResult> {
+        val uri = item.uri ?: return Result.failure(
+            AccountApi.ApiError("فایل انتخاب‌شده در دسترس نیست.", code = "file_unreadable")
+        )
+        uploadInfo = UploadProgressInfo(
+            title = item.title,
+            index = index,
+            total = totalFiles,
+            sentBytes = 0L,
+            totalBytes = 0L
+        )
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                var speedBps = 0L
+                var lastSent = 0L
+                var lastAt = System.currentTimeMillis()
+                AccountApi.mediaUpload(
+                    token = store.token,
+                    resolver = context.contentResolver,
+                    uri = uri,
+                    kind = item.kind,
+                    title = item.title.take(150),
+                    artist = item.artist.take(110),
+                    durationMs = item.durationMs,
+                    onProgress = { sent, totalBytes ->
+                        val now = System.currentTimeMillis()
+                        val dt = now - lastAt
+                        if (dt >= 300L && sent >= lastSent) {
+                            val inst = ((sent - lastSent) * 1000L) / dt
+                            speedBps = if (speedBps <= 0L) inst else (speedBps * 3 + inst) / 4
+                            lastSent = sent
+                            lastAt = now
+                        }
+                        val sp = speedBps
+                        handler.post {
+                            uploadInfo = uploadInfo?.copy(
+                                sentBytes = sent,
+                                totalBytes = totalBytes,
+                                bytesPerSec = sp
+                            )
+                        }
+                    },
+                    isCancelled = { uploadCancel.get() },
+                    onWaiting = { msg ->
+                        handler.post { uploadInfo = uploadInfo?.copy(waitingMessage = msg) }
+                    }
+                )
+            }
+        }
+    }
+
+    /**
+     * Multi-song room: uploads every picked song (or reuses already uploaded ones)
+     * and opens one room whose playlist holds all of them.
+     */
+    fun publishQueue(items: List<RoomPick>) {
+        if (busy || items.isEmpty()) return
+        if (!store.loggedIn) {
+            showNotice("اول وارد حساب شو.", true)
+            return
+        }
+        busy = true
+        uploadCancel.set(false)
+        showNotice(null)
+        scope.launch {
+            val uploaded = ArrayList<Int>()
+            val failures = ArrayList<String>()
+            var stopped = false
+            for ((idx, item) in items.withIndex()) {
+                if (uploadCancel.get()) {
+                    stopped = true
+                    break
+                }
+                if (item.mediaId > 0) {
+                    uploaded.add(item.mediaId)
+                    continue
+                }
+                val res = uploadRoomPick(item, idx + 1, items.size)
+                val up = res.getOrNull()
+                if (up == null) {
+                    val err = res.exceptionOrNull()
+                    val code = (err as? AccountApi.ApiError)?.code
+                    if (code == "cancelled") {
+                        stopped = true
+                        break
+                    }
+                    if ((err as? AccountApi.ApiError)?.status == 401) {
+                        store.clear()
+                        failures.add("نشست منقضی شد؛ دوباره وارد شو.")
+                        stopped = true
+                        break
+                    }
+                    failures.add("«${item.title}»: ${err?.message ?: "آپلود ناموفق بود."}")
+                    continue
+                }
+                uploaded.add(up.media.id)
+            }
+            busy = false
+            uploadInfo = null
+            if (uploaded.isEmpty()) {
+                showNotice(
+                    if (stopped) "آپلود لغو شد."
+                    else failures.joinToString("\n").ifBlank { "آپلود ناموفق بود." },
+                    true
+                )
+                return@launch
+            }
+            val created = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.syncCreate(store.token, uploaded.first(), uploaded.drop(1)) }
+            }
+            created.fold(
+                onSuccess = { r ->
+                    roomPicks.clear()
+                    loadMedia()
+                    enterRoom(r)
+                    if (failures.isNotEmpty()) {
+                        showNotice("اتاق ساخته شد ولی بعضی فایل‌ها آپلود نشدند:\n" + failures.joinToString("\n"), true)
+                    }
+                },
+                onFailure = { e -> showNotice(e.message ?: "ساختن اتاق ناموفق بود.", true) }
+            )
+        }
+    }
+
+    /** Host room playlist controls: add, remove, play, clear. */
+    fun queueAction(action: String, queueId: Int? = null, mediaId: Int? = null) {
+        val r = room ?: return
+        if (!r.isHost) return
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.syncQueue(store.token, r.code, action, mediaId = mediaId, queueId = queueId) }
+            }
+            res.fold(
+                onSuccess = { updated ->
+                    setRoom(updated)
+                    if (action == "play") {
+                        val media = updated.media
+                        if (media != null && media.url.isNotBlank()) {
+                            player.playUrl(media.url, media.title)
+                        }
+                    }
+                },
+                onFailure = { showNotice(it.message ?: "تغییر صف اتاق ناموفق بود.", true) }
+            )
+        }
+    }
+
+    /** Host skip to the next/previous song of the room playlist (applies for everyone). */
+    fun skipTrack(action: String) {
+        val r = room ?: return
+        if (!r.isHost) return
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.syncUpdate(store.token, r.code, action, playing = true) }
+            }
+            res.fold(
+                onSuccess = { updated ->
+                    setRoom(updated)
+                    val media = updated.media
+                    if (media != null && media.url.isNotBlank()) {
+                        player.playUrl(media.url, media.title)
+                    }
+                },
+                onFailure = { showNotice(it.message ?: "تغییر آهنگ ناموفق بود.", true) }
+            )
+        }
+    }
+
+    /** Host adds a song from the phone library to the room playlist (uploads it first). */
+    fun addLocalToQueue(item: RoomPick) {
+        val r = room ?: return
+        if (!r.isHost || busy) return
+        busy = true
+        uploadCancel.set(false)
+        scope.launch {
+            val res = uploadRoomPick(item, 1, 1)
+            uploadInfo = null
+            val up = res.getOrNull()
+            if (up == null) {
+                busy = false
+                val err = res.exceptionOrNull()
+                showNotice(
+                    if ((err as? AccountApi.ApiError)?.code == "cancelled") "آپلود لغو شد."
+                    else (err?.message ?: "آپلود ناموفق بود."),
+                    true
+                )
+                return@launch
+            }
+            val added = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.syncQueue(store.token, r.code, "add", mediaId = up.media.id) }
+            }
+            busy = false
+            added.fold(
+                onSuccess = {
+                    setRoom(it)
+                    loadMedia()
+                    showNotice("«${item.title}» به صف اتاق اضافه شد.")
+                },
+                onFailure = { showNotice(it.message ?: "افزودن به صف ناموفق بود.", true) }
+            )
+        }
+    }
+
+    fun toggleRoomPick(pick: RoomPick) {
+        val at = roomPicks.indexOfFirst { it.key == pick.key }
+        if (at >= 0) roomPicks.removeAt(at) else roomPicks.add(pick)
     }
 
     fun loadRecentRooms() {
@@ -344,7 +570,7 @@ fun SyncScreen(
         val token = store.token.ifBlank { null }
         val key = if (token == null) guestKey else ""
         val close = r.isHost
-        room = null
+        setRoom(null)
         videoCode = null
         if (r.isHost) {
             runCatching { player.pause() }
@@ -386,10 +612,22 @@ fun SyncScreen(
                         )
                     }
                 }
-                updated.onSuccess { room = it }
+                updated.onSuccess { setRoom(it) }
                 if (updated.isFailure) {
                     val code = (updated.exceptionOrNull() as? AccountApi.ApiError)?.code
                     if (code == "room_not_found" || code == "unauthorized") break
+                }
+                // Auto-play the next song of the playlist when the current one ends.
+                val liveRoom = room
+                val pstate = player.state.value
+                val dur = pstate.durationMs
+                val pos = player.currentPosition()
+                if (liveRoom != null && pstate.hasMedia && dur > 0L && pos >= dur - 500L && liveRoom.queue.size > 1) {
+                    val guard = liveRoom.code + ":" + (liveRoom.media?.id ?: 0)
+                    if (autoNextFor != guard) {
+                        autoNextFor = guard
+                        skipTrack("next")
+                    }
                 }
                 delay(1000L)
             }
@@ -411,7 +649,7 @@ fun SyncScreen(
             if (fresh == null) {
                 val code = (res.exceptionOrNull() as? AccountApi.ApiError)?.code
                 if (code == "room_closed" || code == "room_not_found") {
-                    room = null
+                    setRoom(null)
                     showNotice("میزبان اتاق را بست.", true)
                     break
                 }
@@ -419,7 +657,7 @@ fun SyncScreen(
                 continue
             }
             since = fresh.version
-            room = fresh
+            setRoom(fresh)
             val media = fresh.media
             if (media != null && media.url.isNotBlank()) {
                 val wantedId = "link:" + media.url
@@ -704,12 +942,23 @@ fun SyncScreen(
                                 } else {
                                     list.forEachIndexed { index, track ->
                                         if (index > 0) Spacer(Modifier.height(8.dp))
+                                        val pick = RoomPick(
+                                            key = "track:${track.id}",
+                                            uri = track.uri,
+                                            kind = "audio",
+                                            title = track.title,
+                                            artist = track.artist,
+                                            durationMs = track.durationMs
+                                        )
                                         LibraryPickRow(
                                             icon = Icons.Filled.Audiotrack,
                                             title = track.title,
                                             subtitle = listOf(track.artist, shortDuration(track.durationMs))
                                                 .filter { it.isNotBlank() }.joinToString(" · "),
                                             enabled = !busy,
+                                            queued = roomPicks.any { it.key == pick.key },
+                                            onPlay = { player.playTrack(track) },
+                                            onQueue = { toggleRoomPick(pick) },
                                             onRoom = {
                                                 publishLocal(
                                                     uri = track.uri,
@@ -751,6 +1000,10 @@ fun SyncScreen(
                                             title = video.title,
                                             subtitle = shortDuration(video.durationMs),
                                             enabled = !busy,
+                                            onPlay = {
+                                                player.pause()
+                                                context.startActivity(VideoPlayerActivity.intent(context, video))
+                                            },
                                             onRoom = {
                                                 publishLocal(
                                                     uri = video.uri,
@@ -791,6 +1044,28 @@ fun SyncScreen(
                             } else {
                                 myMedia.forEachIndexed { index, item ->
                                     if (index > 0) Spacer(Modifier.height(8.dp))
+                                    val pick = RoomPick(
+                                        key = "media:${item.id}",
+                                        mediaId = item.id,
+                                        kind = item.kind,
+                                        title = item.title,
+                                        artist = item.artist,
+                                        durationMs = item.durationMs
+                                    )
+                                    val playUploaded: (() -> Unit)? = if (item.url.isBlank()) null else {
+                                        {
+                                            if (item.isVideo) {
+                                                player.pause()
+                                                context.startActivity(
+                                                    VideoPlayerActivity.intentForUrl(
+                                                        context, item.url, item.title, item.mime.ifBlank { null }
+                                                    )
+                                                )
+                                            } else {
+                                                player.playUrl(item.url, item.title)
+                                            }
+                                        }
+                                    }
                                     LibraryPickRow(
                                         icon = if (item.isVideo) Icons.Filled.Movie else Icons.Filled.Audiotrack,
                                         title = item.title,
@@ -799,11 +1074,83 @@ fun SyncScreen(
                                             item.sizeText
                                         ).filter { it.isNotBlank() }.joinToString(" · "),
                                         enabled = !busy,
+                                        queued = roomPicks.any { it.key == pick.key },
+                                        onPlay = playUploaded,
+                                        onQueue = if (item.isVideo) null else ({ toggleRoomPick(pick) }),
                                         onRoom = { createRoom(item.id) },
                                         onCode = { sendExisting(item.id) }
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = "اتاق چندآهنگی (صف پخش)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "با دکمهٔ «به صف» چند آهنگ انتخاب کن تا با یک اتاق، همه پشت سر هم برای همه پخش شوند. " +
+                                "داخل اتاق هم می‌توانی آهنگ به صف اضافه کنی.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (roomPicks.isEmpty()) {
+                            Text(
+                                text = "هنوز آهنگی به صف اضافه نشده؛ از بالا «به صف» را بزن.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            roomPicks.toList().forEachIndexed { index, p ->
+                                if (index > 0) Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = toPersianDigits((index + 1).toString()),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.width(20.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = p.title,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = shortDuration(p.durationMs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Text(
+                                        text = "حذف",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = !busy) { toggleRoomPick(p) }
+                                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            SyncButton(
+                                text = if (busy) "در حال آپلود…" else "آپلود و ساختن اتاق با ${toPersianDigits(roomPicks.size.toString())} آهنگ",
+                                enabled = !busy
+                            ) { publishQueue(roomPicks.toList()) }
                         }
                     }
                 }
@@ -955,7 +1302,25 @@ fun SyncScreen(
                                 player.seekTo((player.currentPosition() - 10_000L).coerceAtLeast(0L))
                             }
                         }
-                        SettingsSectionHint("هر کاری با دکمه‌های پخش‌کننده هم انجام بدهی، برای همهٔ اعضا هم‌زمان اعمال می‌شود.")
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            SyncIconButton(
+                                icon = Icons.Filled.SkipPrevious,
+                                label = "آهنگ قبلی",
+                                modifier = Modifier.weight(1f),
+                                enabled = current.queue.isNotEmpty()
+                            ) { skipTrack("prev") }
+                            SyncIconButton(
+                                icon = Icons.Filled.SkipNext,
+                                label = "آهنگ بعدی",
+                                modifier = Modifier.weight(1f),
+                                enabled = current.queue.isNotEmpty()
+                            ) { skipTrack("next") }
+                        }
+                        SettingsSectionHint("هر کاری با دکمه‌های پخش‌کننده هم انجام بدهی، برای همهٔ اعضا هم‌زمان اعمال می‌شود. «بعدی» و «قبلی» بین آهنگ‌های صف اتاق جابه‌جا می‌شوند.")
                     }
                     Spacer(Modifier.height(14.dp))
                 } else {
@@ -970,6 +1335,189 @@ fun SyncScreen(
                         SyncButton(text = "باز کردن پخش‌کننده", enabled = true) { onOpenPlayer() }
                     }
                     Spacer(Modifier.height(14.dp))
+                }
+
+                if (!current.isVideo) {
+                    uploadInfo?.let { info ->
+                        UploadProgressCard(
+                            info = info,
+                            onCancel = { uploadCancel.set(true) }
+                        )
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    if (current.queue.isNotEmpty()) {
+                        SettingsGroup(title = "صف آهنگ‌های اتاق (${toPersianDigits(current.queue.size.toString())})") {
+                            current.queue.forEachIndexed { index, q ->
+                                if (index > 0) Spacer(Modifier.height(6.dp))
+                                val playingThis = index == current.queueIndex
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (playingThis) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceContainerHighest
+                                        )
+                                        .clickable(enabled = current.isHost) { queueAction("play", queueId = q.id) }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = if (playingThis) Icons.Filled.QueueMusic else Icons.Filled.Audiotrack,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = q.title.ifBlank { "آهنگ" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (playingThis) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (playingThis) MaterialTheme.colorScheme.onPrimaryContainer
+                                            else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = (if (playingThis) "در حال پخش · " else "") + shortDuration(q.durationMs),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (current.isHost) {
+                                        Text(
+                                            text = "حذف",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable { queueAction("remove", queueId = q.id) }
+                                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (current.isHost) {
+                                Spacer(Modifier.height(6.dp))
+                                SettingsSectionHint("روی هر آهنگ بزن تا برای همه پخش شود. «بعدی» و «قبلی» هم بین همین صف می‌چرخند.")
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
+
+                    if (current.isHost) {
+                        SettingsGroup(title = "افزودن آهنگ به صف اتاق") {
+                            Text(
+                                text = "از آهنگ‌های آپلودی خودت یا کتابخانهٔ برنامه انتخاب کن؛ آپلود می‌شود و به صف اتاق اضافه می‌شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            val songs = myMedia.filter { !it.isVideo }.take(12)
+                            if (songs.isEmpty() && localTracks.isEmpty()) {
+                                Text(
+                                    text = "آهنگی برای افزودن پیدا نشد؛ اول از کتابخانهٔ گوشی اسکن کن.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            songs.forEachIndexed { index, item ->
+                                if (index > 0) Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Audiotrack,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "افزودن",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable(enabled = !busy && current.queue.size < 50) {
+                                                queueAction("add", mediaId = item.id)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            if (localTracks.isNotEmpty()) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "از کتابخانهٔ برنامه (اول آپلود می‌شود)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                localTracks.take(10).forEachIndexed { index, track ->
+                                    if (index > 0) Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = track.title,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = listOf(track.artist, shortDuration(track.durationMs))
+                                                    .filter { it.isNotBlank() }.joinToString(" · "),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Text(
+                                            text = "آپلود و افزودن",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable(enabled = !busy) {
+                                                    addLocalToQueue(
+                                                        RoomPick(
+                                                            key = "track:${track.id}",
+                                                            uri = track.uri,
+                                                            kind = "audio",
+                                                            title = track.title,
+                                                            artist = track.artist,
+                                                            durationMs = track.durationMs
+                                                        )
+                                                    )
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
                 }
 
                 SettingsGroup(title = "اتاق") {
@@ -1064,50 +1612,100 @@ private fun LibraryPickRow(
     subtitle: String,
     enabled: Boolean,
     onRoom: () -> Unit,
-    onCode: () -> Unit
+    onCode: () -> Unit,
+    onPlay: (() -> Unit)? = null,
+    queued: Boolean = false,
+    onQueue: (() -> Unit)? = null
 ) {
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(20.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
+            .background(
+                if (queued) MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceContainerHighest
             )
-            if (subtitle.isNotBlank()) {
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+            }
+            if (onPlay != null) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surface)
+                        .clickable { onPlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.PlayArrow,
+                        contentDescription = "پخش",
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (onQueue != null) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            if (queued) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                        .clickable(enabled = enabled) { onQueue() }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (queued) "در صف ✓" else "به صف",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (queued) MaterialTheme.colorScheme.onPrimary
+                        else MaterialTheme.colorScheme.onTertiaryContainer,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (enabled) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                     .clickable(enabled = enabled) { onRoom() }
-                    .padding(horizontal = 9.dp, vertical = 8.dp)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "اتاق",
@@ -1119,13 +1717,15 @@ private fun LibraryPickRow(
             }
             Box(
                 modifier = Modifier
+                    .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
                     .background(
                         if (enabled) MaterialTheme.colorScheme.secondaryContainer
                         else MaterialTheme.colorScheme.surfaceContainerHighest
                     )
                     .clickable(enabled = enabled) { onCode() }
-                    .padding(horizontal = 9.dp, vertical = 8.dp)
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "کد ارسال",
@@ -1190,30 +1790,42 @@ private fun SyncIconButton(
     label: String,
     modifier: Modifier = Modifier,
     primary: Boolean = false,
+    enabled: Boolean = true,
     onClick: () -> Unit
 ) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
             .background(
-                if (primary) MaterialTheme.colorScheme.primary
-                else MaterialTheme.colorScheme.surfaceContainerHighest
+                when {
+                    !enabled -> MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.5f)
+                    primary -> MaterialTheme.colorScheme.primary
+                    else -> MaterialTheme.colorScheme.surfaceContainerHighest
+                }
             )
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Icon(
             imageVector = icon,
             contentDescription = label,
-            tint = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+            tint = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                primary -> MaterialTheme.colorScheme.onPrimary
+                else -> MaterialTheme.colorScheme.primary
+            },
             modifier = Modifier.size(24.dp)
         )
         Spacer(Modifier.height(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = if (primary) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                primary -> MaterialTheme.colorScheme.onPrimary
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
         )
     }
 }
