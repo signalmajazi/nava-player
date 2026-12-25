@@ -1,6 +1,9 @@
 package ir.nava.player.ui.screens.settings
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Pause
@@ -24,15 +28,20 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import ir.nava.player.data.AccountApi
 import ir.nava.player.data.AccountStore
 import ir.nava.player.playback.PlayerViewModel
+import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.SettingsGroup
 import ir.nava.player.ui.components.SettingsPage
 import ir.nava.player.ui.components.SettingsSectionHint
@@ -68,8 +78,10 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SyncScreen(
     player: PlayerViewModel,
+    library: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenPlayer: () -> Unit
+    onOpenPlayer: () -> Unit,
+    initialCode: String = ""
 ) {
     val context = LocalContext.current
     val store = remember { AccountStore(context) }
@@ -78,6 +90,8 @@ fun SyncScreen(
     val loggedIn = remember(revision) { store.loggedIn }
     val subActive = remember(revision) { store.subActive }
     val playState by player.state.collectAsState()
+    val localTracks by library.tracks.collectAsState()
+    val localVideos by library.videos.collectAsState()
 
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeError by remember { mutableStateOf(false) }
@@ -93,9 +107,25 @@ fun SyncScreen(
     var syncEnabled by remember { mutableStateOf(true) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
+    // Room creation picker: source tab (app library / uploaded), media kind and search.
+    var pickSource by remember { mutableIntStateOf(0) }
+    var libraryKind by remember { mutableIntStateOf(0) }
+    var libraryQuery by remember { mutableStateOf("") }
+    var uploadingTitle by remember { mutableStateOf<String?>(null) }
+    var sharedCode by remember { mutableStateOf<AccountApi.ApiShareCode?>(null) }
+    var recentRooms by remember { mutableStateOf<List<AccountApi.ApiRoomSummary>>(emptyList()) }
+
     fun showNotice(text: String?, error: Boolean = false) {
         notice = text
         noticeError = error
+    }
+
+    fun copyCode(code: String) {
+        runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("کد آوا", code))
+        }
+        showNotice("کد ${toPersianDigits(code)} کپی شد.")
     }
 
     fun loadMedia() {
@@ -163,8 +193,101 @@ fun SyncScreen(
         }
     }
 
-    fun joinRoom() {
-        val code = toEnglishDigits(codeInput).filter { it.isDigit() }
+    /** Makes a 6-digit share code for a media the user already uploaded. */
+    fun sendExisting(mediaId: Int) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.mediaSend(store.token, mediaId) }
+            }
+            busy = false
+            result.fold(
+                onSuccess = {
+                    sharedCode = it
+                    showNotice("کد ${toPersianDigits(it.code)} ساخته شد؛ برای دوستت بفرست.")
+                },
+                onFailure = { showNotice(it.message ?: "ساختن کد ارسال ناموفق بود.", true) }
+            )
+        }
+    }
+
+    /**
+     * Uploads a song or film picked from the app's own library, then either
+     * opens a shared room for it or makes a 6-digit code to send to a friend.
+     */
+    fun publishLocal(
+        uri: Uri,
+        kind: String,
+        title: String,
+        artist: String,
+        durationMs: Long,
+        asRoom: Boolean
+    ) {
+        if (busy) return
+        if (!store.loggedIn) {
+            showNotice("اول وارد حساب شو.", true)
+            return
+        }
+        busy = true
+        uploadingTitle = title
+        showNotice(null)
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val up = AccountApi.mediaUpload(
+                        token = store.token,
+                        resolver = context.contentResolver,
+                        uri = uri,
+                        kind = kind,
+                        title = title.take(150),
+                        artist = artist.take(110),
+                        durationMs = durationMs
+                    )
+                    if (asRoom) {
+                        Triple(up.media, AccountApi.syncCreate(store.token, up.media.id), null)
+                    } else {
+                        Triple(up.media, null, AccountApi.mediaSend(store.token, up.media.id))
+                    }
+                }
+            }
+            busy = false
+            uploadingTitle = null
+            result.fold(
+                onSuccess = { (_, createdRoom, share) ->
+                    loadMedia()
+                    when {
+                        createdRoom != null -> enterRoom(createdRoom)
+                        share != null -> {
+                            sharedCode = share
+                            showNotice("کد ${toPersianDigits(share.code)} ساخته شد؛ برای دوستت بفرست.")
+                        }
+                    }
+                },
+                onFailure = { error ->
+                    if ((error as? AccountApi.ApiError)?.status == 401) {
+                        store.clear()
+                        showNotice("نشست منقضی شد؛ دوباره وارد شو.", true)
+                    } else {
+                        showNotice(error.message ?: "آپلود یا ساختن اتاق ناموفق بود.", true)
+                    }
+                }
+            )
+        }
+    }
+
+    fun loadRecentRooms() {
+        if (!store.loggedIn) return
+        scope.launch {
+            val res = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.syncMine(store.token) }
+            }
+            res.onSuccess { recentRooms = it.rooms }
+        }
+    }
+
+    fun joinRoom(rawCode: String = codeInput) {
+        val code = toEnglishDigits(rawCode).filter { it.isDigit() }
         if (code.length != 6) {
             showNotice("کد شش رقمی اتاق را کامل وارد کن.", true)
             return
@@ -213,6 +336,11 @@ fun SyncScreen(
             val cfg = withContext(Dispatchers.IO) { runCatching { AccountApi.config() }.getOrNull() }
             cfg?.let { syncEnabled = it.media.syncEnabled }
             loadMedia()
+            loadRecentRooms()
+            if (initialCode.length == 6 && syncEnabled) {
+                codeInput = initialCode
+                joinRoom()
+            }
         }
     }
 
@@ -385,6 +513,66 @@ fun SyncScreen(
                 }
                 Spacer(Modifier.height(14.dp))
 
+                val openRecent = recentRooms.filter { !it.closed }
+                if (openRecent.isNotEmpty()) {
+                    SettingsGroup(title = "اتاق‌های اخیر تو") {
+                        Text(
+                            text = "اتاق‌هایی که خودت ساختی یا عضوش بودی؛ با زدن روی هر کدام دوباره واردش می‌شوی.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        openRecent.take(6).forEachIndexed { index, item ->
+                            if (index > 0) Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                                    .clickable(enabled = !busy) {
+                                        codeInput = item.code
+                                        joinRoom(item.code)
+                                    }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (item.isVideo) Icons.Filled.Movie else Icons.Filled.Audiotrack,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title.ifBlank { "اتاق پخش" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = listOf(
+                                            if (item.isHost) "میزبان: تو" else "عضو اتاق",
+                                            "${toPersianDigits(item.memberCount.toString())} عضو"
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1
+                                    )
+                                }
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = toPersianDigits(item.code),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(14.dp))
+                }
+
                 if (!subActive) {
                     SettingsGroup(title = "ساختن اتاق") {
                         Text(
@@ -397,71 +585,193 @@ fun SyncScreen(
                 } else {
                     SettingsGroup(title = "ساختن اتاق — رسانه را انتخاب کن") {
                         Text(
-                            text = "یکی از آهنگ‌ها یا فیلم‌هایی که فرستاده‌ای یا برایت فرستاده‌اند را انتخاب کن؛ کد شش‌رقمی اتاق ساخته می‌شود.",
+                            text = "از آهنگ‌ها و فیلم‌های خود برنامه انتخاب کن؛ رسانه آپلود می‌شود و بعد اتاق با کد شش‌رقمی ساخته می‌شود یا برای دوستت کد ارسال ساخته می‌شود.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(Modifier.height(10.dp))
-                        if (loadingMedia && myMedia.isEmpty()) {
-                            Text(
-                                text = "در حال دریافت…",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else if (myMedia.isEmpty()) {
-                            Text(
-                                text = "هنوز رسانه‌ای برای پخش همگام نداری؛ اول از «ارسال به دوست» یک آهنگ یا فیلم آپلود کن.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            myMedia.forEachIndexed { index, item ->
-                                if (index > 0) Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                                        .padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            PickerChip(
+                                text = "کتابخانهٔ برنامه",
+                                selected = pickSource == 0,
+                                modifier = Modifier.weight(1f)
+                            ) { pickSource = 0 }
+                            PickerChip(
+                                text = "رسانه‌های آپلودی",
+                                selected = pickSource == 1,
+                                modifier = Modifier.weight(1f)
+                            ) { pickSource = 1 }
+                        }
+                        Spacer(Modifier.height(10.dp))
+
+                        if (uploadingTitle != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 8.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "در حال آپلود «${uploadingTitle.orEmpty()}»…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
+
+                        if (pickSource == 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                PickerChip(
+                                    text = "آهنگ‌ها (${toPersianDigits(localTracks.size.toString())})",
+                                    selected = libraryKind == 0,
+                                    modifier = Modifier.weight(1f)
+                                ) { libraryKind = 0 }
+                                PickerChip(
+                                    text = "فیلم‌ها (${toPersianDigits(localVideos.size.toString())})",
+                                    selected = libraryKind == 1,
+                                    modifier = Modifier.weight(1f)
+                                ) { libraryKind = 1 }
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = libraryQuery,
+                                onValueChange = { libraryQuery = it.take(60) },
+                                label = { Text("جستجو در کتابخانه") },
+                                leadingIcon = {
                                     Icon(
-                                        imageVector = if (item.isVideo) Icons.Filled.Movie else Icons.Filled.Audiotrack,
+                                        imageVector = Icons.Filled.Search,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                        tint = MaterialTheme.colorScheme.primary
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = item.title,
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            text = listOf(
-                                                if (item.isVideo) "فیلم" else "آهنگ",
-                                                item.sizeText
-                                            ).filter { it.isNotBlank() }.joinToString(" · "),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(8.dp))
+
+                            val q = libraryQuery.trim()
+                            if (libraryKind == 0) {
+                                val list = localTracks.filter {
+                                    q.isBlank() || it.title.contains(q, true) || it.artist.contains(q, true)
+                                }.take(30)
+                                if (list.isEmpty()) {
+                                    Text(
+                                        text = "آهنگی در کتابخانهٔ برنامه پیدا نشد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    list.forEachIndexed { index, track ->
+                                        if (index > 0) Spacer(Modifier.height(8.dp))
+                                        LibraryPickRow(
+                                            icon = Icons.Filled.Audiotrack,
+                                            title = track.title,
+                                            subtitle = listOf(track.artist, shortDuration(track.durationMs))
+                                                .filter { it.isNotBlank() }.joinToString(" · "),
+                                            enabled = !busy,
+                                            onRoom = {
+                                                publishLocal(
+                                                    uri = track.uri,
+                                                    kind = "audio",
+                                                    title = track.title,
+                                                    artist = track.artist,
+                                                    durationMs = track.durationMs,
+                                                    asRoom = true
+                                                )
+                                            },
+                                            onCode = {
+                                                publishLocal(
+                                                    uri = track.uri,
+                                                    kind = "audio",
+                                                    title = track.title,
+                                                    artist = track.artist,
+                                                    durationMs = track.durationMs,
+                                                    asRoom = false
+                                                )
+                                            }
                                         )
                                     }
-                                    Spacer(Modifier.width(8.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(MaterialTheme.colorScheme.primary)
-                                            .clickable(enabled = !busy) { createRoom(item.id) }
-                                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = "ساختن اتاق",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onPrimary,
-                                            fontWeight = FontWeight.Bold
+                                }
+                            } else {
+                                val list = localVideos.filter {
+                                    q.isBlank() || it.title.contains(q, true)
+                                }.take(30)
+                                if (list.isEmpty()) {
+                                    Text(
+                                        text = "فیلمی در کتابخانهٔ برنامه پیدا نشد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    list.forEachIndexed { index, video ->
+                                        if (index > 0) Spacer(Modifier.height(8.dp))
+                                        LibraryPickRow(
+                                            icon = Icons.Filled.Movie,
+                                            title = video.title,
+                                            subtitle = shortDuration(video.durationMs),
+                                            enabled = !busy,
+                                            onRoom = {
+                                                publishLocal(
+                                                    uri = video.uri,
+                                                    kind = "video",
+                                                    title = video.title,
+                                                    artist = "",
+                                                    durationMs = video.durationMs,
+                                                    asRoom = true
+                                                )
+                                            },
+                                            onCode = {
+                                                publishLocal(
+                                                    uri = video.uri,
+                                                    kind = "video",
+                                                    title = video.title,
+                                                    artist = "",
+                                                    durationMs = video.durationMs,
+                                                    asRoom = false
+                                                )
+                                            }
                                         )
                                     }
+                                }
+                            }
+                        } else {
+                            if (loadingMedia && myMedia.isEmpty()) {
+                                Text(
+                                    text = "در حال دریافت…",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (myMedia.isEmpty()) {
+                                Text(
+                                    text = "هنوز رسانه‌ای برای پخش همگام نداری؛ از تب «کتابخانهٔ برنامه» یک آهنگ یا فیلم انتخاب کن تا آپلود شود.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else {
+                                myMedia.forEachIndexed { index, item ->
+                                    if (index > 0) Spacer(Modifier.height(8.dp))
+                                    LibraryPickRow(
+                                        icon = if (item.isVideo) Icons.Filled.Movie else Icons.Filled.Audiotrack,
+                                        title = item.title,
+                                        subtitle = listOf(
+                                            if (item.isVideo) "فیلم" else "آهنگ",
+                                            item.sizeText
+                                        ).filter { it.isNotBlank() }.joinToString(" · "),
+                                        enabled = !busy,
+                                        onRoom = { createRoom(item.id) },
+                                        onCode = { sendExisting(item.id) }
+                                    )
                                 }
                             }
                         }
@@ -642,9 +952,172 @@ fun SyncScreen(
             }
         }
     }
+
+    sharedCode?.let { share ->
+        AlertDialog(
+            onDismissRequest = { sharedCode = null },
+            title = { Text("کد ارسال به دوست") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = toPersianDigits(share.code).toCharArray().joinToString(" "),
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "این کد ${toPersianDigits(share.expiresMinutes.toString())} دقیقه معتبر است. دوستت از «دریافت با کد» آن را وارد می‌کند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { copyCode(share.code) }) {
+                    Icon(
+                        imageVector = Icons.Filled.ContentCopy,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("کپی کد")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { sharedCode = null }) { Text("بستن") }
+            }
+        )
+    }
 }
 
 /* ======================== pieces ======================== */
+
+@Composable
+private fun PickerChip(
+    text: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.surfaceContainerHighest
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) MaterialTheme.colorScheme.onPrimary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun LibraryPickRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    onRoom: () -> Unit,
+    onCode: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Spacer(Modifier.width(8.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (enabled) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    .clickable(enabled = enabled) { onRoom() }
+                    .padding(horizontal = 9.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "اتاق",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (enabled) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (enabled) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerHighest
+                    )
+                    .clickable(enabled = enabled) { onCode() }
+                    .padding(horizontal = 9.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = "کد ارسال",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (enabled) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+/** Short m:ss label for a track or film, in Persian digits. */
+private fun shortDuration(ms: Long): String {
+    if (ms <= 0L) return ""
+    val totalSec = ms / 1000L
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return toPersianDigits(String.format(java.util.Locale.US, "%d:%02d", min, sec))
+}
+
 
 @Composable
 private fun SyncButton(

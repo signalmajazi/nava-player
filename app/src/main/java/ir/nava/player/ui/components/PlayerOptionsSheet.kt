@@ -43,6 +43,7 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
@@ -90,7 +91,8 @@ fun PlayerOptionsSheet(
     onOpenSpeed: () -> Unit,
     onOpenSleep: () -> Unit,
     onOpenEq: () -> Unit,
-    onOpenQueue: () -> Unit
+    onOpenQueue: () -> Unit,
+    onOpenRoom: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val resolver = context.contentResolver
@@ -105,6 +107,7 @@ fun PlayerOptionsSheet(
     var showLyrics by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
     var showAb by remember { mutableStateOf(false) }
+    var showShare by remember { mutableStateOf(false) }
     var marksVersion by remember { mutableStateOf(0) }
 
     val deleteMedia = rememberMediaDeleter { removed ->
@@ -343,6 +346,9 @@ fun PlayerOptionsSheet(
                         message = "جلد اصلی برگشت."
                     }
                 }
+                OptionRow(Icons.Filled.Send, "ارسال از پلیر") {
+                    showShare = true
+                }
                 OptionRow(Icons.Filled.Share, "هم‌رسانی") {
                     shareMedia(
                         context = context,
@@ -472,6 +478,14 @@ fun PlayerOptionsSheet(
                 confirmDelete = false
                 deleteMedia(track.uri)
             }
+        )
+    }
+
+    if (showShare && track != null) {
+        PlayerShareDialog(
+            track = track,
+            onDismiss = { showShare = false },
+            onOpenRoom = { code -> showShare = false; onOpenRoom(code) }
         )
     }
 }

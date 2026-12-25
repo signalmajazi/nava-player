@@ -204,6 +204,25 @@ object AccountApi {
         val online: Boolean
     )
 
+    data class ApiRoomSummary(
+        val code: String,
+        val title: String,
+        val kind: String,
+        val isHost: Boolean,
+        val closed: Boolean,
+        val mediaId: Int,
+        val memberCount: Int,
+        val createdAt: String
+    ) {
+        val isVideo: Boolean get() = kind == "video"
+    }
+
+    data class ApiSyncHistory(
+        val rooms: List<ApiRoomSummary> = emptyList(),
+        val roomsHosted: Int = 0,
+        val roomsJoined: Int = 0
+    )
+
     data class ApiRoom(
         val code: String,
         val isHost: Boolean,
@@ -491,6 +510,35 @@ object AccountApi {
     }
 
     /* ---------------- synchronized listen/watch rooms ---------------- */
+
+    fun syncMine(token: String): ApiSyncHistory {
+        val root = request("GET", "/api/sync/mine", token = token)
+        val rooms = mutableListOf<ApiRoomSummary>()
+        val arr = root.optJSONArray("rooms")
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                rooms.add(
+                    ApiRoomSummary(
+                        code = o.str("code"),
+                        title = o.str("title"),
+                        kind = o.str("kind", "audio"),
+                        isHost = o.optBoolean("is_host", false),
+                        closed = o.optBoolean("closed", true),
+                        mediaId = o.optInt("media_id", 0),
+                        memberCount = o.optInt("member_count", 0),
+                        createdAt = o.str("created_at")
+                    )
+                )
+            }
+        }
+        val stats = root.optJSONObject("stats")
+        return ApiSyncHistory(
+            rooms = rooms,
+            roomsHosted = stats?.optInt("rooms_hosted", 0) ?: 0,
+            roomsJoined = stats?.optInt("rooms_joined", 0) ?: 0
+        )
+    }
 
     fun syncCreate(token: String, mediaId: Int): ApiRoom {
         val root = request(

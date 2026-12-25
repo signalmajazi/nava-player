@@ -965,6 +965,53 @@ function sync_state_for(array $room, int $userId): array {
     ];
 }
 
+if ($path === '/api/sync/mine' && $method === 'GET') {
+    $user = require_user();
+    $uid = (int)$user['id'];
+    $pdo = db();
+    $stmt = $pdo->prepare(
+        'SELECT r.*, m.title AS media_title, m.kind AS media_kind,
+                s.title AS state_title, s.kind AS state_kind,
+                (SELECT COUNT(*) FROM sync_members sm WHERE sm.room_id = r.id) AS member_count
+         FROM sync_rooms r
+         LEFT JOIN media_items m ON m.id = r.media_id
+         LEFT JOIN sync_state s ON s.room_id = r.id
+         WHERE r.host_id = ? OR EXISTS (
+             SELECT 1 FROM sync_members mm WHERE mm.room_id = r.id AND mm.user_id = ?
+         )
+         ORDER BY r.id DESC LIMIT 12'
+    );
+    $stmt->execute([$uid, $uid]);
+    $rooms = [];
+    foreach ($stmt->fetchAll() as $r) {
+        $title = (string)($r['state_title'] ?? '');
+        if ($title === '') $title = (string)($r['media_title'] ?? '');
+        $kind = (string)($r['state_kind'] ?? '');
+        if ($kind === '') $kind = (string)($r['media_kind'] ?? 'audio');
+        $rooms[] = [
+            'code' => (string)$r['code'],
+            'title' => $title,
+            'kind' => $kind,
+            'is_host' => (int)$r['host_id'] === $uid,
+            'closed' => $r['closed_at'] !== null,
+            'media_id' => (int)$r['media_id'],
+            'member_count' => (int)$r['member_count'],
+            'created_at' => (string)$r['created_at'],
+        ];
+    }
+    $stmt = $pdo->prepare('SELECT COUNT(*) FROM sync_rooms WHERE host_id = ?');
+    $stmt->execute([$uid]);
+    $hosted = (int)$stmt->fetchColumn();
+    $stmt = $pdo->prepare('SELECT COUNT(DISTINCT room_id) FROM sync_members WHERE user_id = ?');
+    $stmt->execute([$uid]);
+    $joined = (int)$stmt->fetchColumn();
+    respond([
+        'ok' => true,
+        'rooms' => $rooms,
+        'stats' => ['rooms_hosted' => $hosted, 'rooms_joined' => $joined],
+    ]);
+}
+
 if ($path === '/api/sync/create' && $method === 'POST') {
     rate_limit('sync_create', 30, 600);
     if (setting('sync_enabled', '1') === '0') fail('disabled', 'پخش همگام فعلاً غیرفعال است.', 503);

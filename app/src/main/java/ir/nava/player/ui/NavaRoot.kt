@@ -358,7 +358,8 @@ fun NavaRoot(
                 AccountSettingsScreen(
                     onBack = { navController.popBackStack() },
                     onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
-                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } }
+                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } },
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
                 )
             }
 
@@ -373,8 +374,20 @@ fun NavaRoot(
             composable("account/sync") {
                 SyncScreen(
                     player = player,
+                    library = library,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
+                )
+            }
+
+            composable("account/sync/{code}") { entry ->
+                val syncCode = entry.arguments?.getString("code").orEmpty()
+                SyncScreen(
+                    player = player,
+                    library = library,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
+                    initialCode = syncCode
                 )
             }
 
@@ -451,6 +464,9 @@ fun NavaRoot(
                     onBack = { navController.popBackStack() },
                     onOpenStyles = {
                         navController.navigate("styles") { launchSingleTop = true }
+                    },
+                    onOpenRoom = { code ->
+                        navController.navigate("account/sync/$code") { launchSingleTop = true }
                     }
                 )
             }
