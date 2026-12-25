@@ -2,7 +2,7 @@
 
 - اپ اندروید نیتیو: Kotlin + Jetpack Compose + Media3/ExoPlayer، بسته `ir.nava.player`، minSdk 26، targetSdk 35.
 - بیلد فقط روی GitHub Actions (`main`)؛ کانتینر محلی بیلد سنگین نمی‌گیرد.
-- نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.23.0 / versionCode 46).
+- نسخه فعلی در `app/build.gradle.kts` (آخرین: 2.24.0 / versionCode 47).
 - نام نمایشی از ۲٫۱۸٫۰: «آوا پلیر / AVA Player»؛ آیکون‌ها از `tools/make-icons.py <source.png>` ساخته می‌شوند (لایه‌های تطبیقی، گرد، تک‌رنگ و آیکون ۵۱۲ فروشگاه).
 - امضا با کلید ثابت در `signing/nava-release.p12` و `keystore.properties` تا نسخه‌ها روی هم نصب شوند.
 - Release با تگ `latest` و فقط `ava.apk` (دارایی‌های با نام دیگر مثل `nava-player.apk` خودکار از Release حذف می‌شوند)؛ لینک مستقیم:
@@ -15,3 +15,5 @@
 - هشدار امنیتی: `keystore.properties` و `signing/nava-release.p12` در مخزن عمومی و تاریخچهٔ گیت هستند (از commit 61e1ed2)؛ `allowBackup=true` و بکاپ همهٔ SharedPreferences (شامل کلید AI)؛ `usesCleartextTraffic=true` (برای DLNA/لینک‌ها)؛ release بدون R8/minify.
 
 - Media3 1.5.1: `SonicAudioProcessor.setPitch` مقدار برنمی‌گرداند؛ `Composition.Builder` متد `addSequence` ندارد و باید لیست sequenceها به سازنده داده شود. افکت‌های `Contrast` و `RgbAdjustment` در 1.5.1 موجودند.
+
+- نسخه ۲٫۲۴٫۰ (versionCode 47): پلن‌های پویا از پنل، هدیهٔ خوش‌آمد قابل تنظیم (۲۴ ساعت/روز یا هر مقدار) با پنجرهٔ تبریک (متن/عکس/لینک)، ارسال آهنگ/فیلم با کد شش‌رقمی به صندوق دوست، اتاق پخش همگام برای آهنگ و فیلم، صفحهٔ «آوای من» بازنویسی‌شده با بنر و شمارش معکوس اشتراک و کارت‌های پلن.
