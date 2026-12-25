@@ -88,72 +88,111 @@ fun TagEditorSheet(
     var genre by remember { mutableStateOf(if (single) first?.genre.orEmpty() else "") }
     var startNumber by remember { mutableStateOf("1") }
     var message by remember { mutableStateOf<String?>(null) }
-    var pending by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pending by remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
 
     val approvalLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val action = pending
-            pending = null
-            if (action != null) {
-                action.invoke()
-            } else {
-                message = "تأیید دریافت شد؛ دوباره «ذخیره» را بزن"
-            }
-        } else {
-            message = "اجازهٔ تغییر داده نشد"
-            pending = null
-        }
+        val action = pending
+        pending = null
+        action?.invoke(result.resultCode == Activity.RESULT_OK)
     }
 
     var busy by remember { mutableStateOf(false) }
 
-    fun runWrite(uris: List<android.net.Uri>, action: suspend () -> Int) {
-        fun start() {
+    /**
+     * Runs a tag write. When [tags] is given the edit is also saved inside
+     * AVA first, so the new title shows up right away even if the phone
+     * refuses to rewrite the file's own tags (Android 11+ files owned by
+     * another app, or a scanner that re-reads the old ID3 block).
+     */
+    fun runWrite(
+        uris: List<android.net.Uri>,
+        tags: TagWriter.Tags?,
+        numberStart: Int? = null
+    ) {
+        fun start(approved: Boolean) {
             if (busy) return
+            if (!approved && tags == null) {
+                message = "اجازهٔ تغییر داده نشد"
+                return
+            }
+            // Store the edit inside the app before touching the file.
+            if (tags != null) {
+                library.saveTagOverrides(uris.map { it.toString() }, tags)
+            }
             busy = true
             scope.launch {
                 message = "در حال ذخیره…"
-                var changed = runCatching { action() }.getOrDefault(0)
-                if (changed == 0) {
-                    // The write grant can take a moment to reach MediaProvider.
-                    delay(350)
-                    changed = runCatching { action() }.getOrDefault(0)
+                var changed = 0
+                var errors: List<String> = emptyList()
+                if (tags != null) {
+                    if (approved) {
+                        var result = runCatching { TagWriter.apply(context, uris, tags) }
+                            .getOrDefault(TagWriter.WriteResult(0))
+                        if (result.changed == 0) {
+                            // The write grant can take a moment to reach MediaProvider.
+                            delay(350)
+                            result = runCatching { TagWriter.apply(context, uris, tags) }
+                                .getOrDefault(result)
+                        }
+                        changed = result.changed
+                        errors = result.errors
+                    }
+                } else if (numberStart != null) {
+                    var count = runCatching {
+                        TagWriter.numberSequentially(context, uris, numberStart)
+                    }.getOrDefault(0)
+                    if (count == 0) {
+                        delay(350)
+                        count = runCatching {
+                            TagWriter.numberSequentially(context, uris, numberStart)
+                        }.getOrDefault(0)
+                    }
+                    changed = count
                 }
                 library.refresh()
-                message = if (changed > 0) {
-                    "تگ ${faDigits(changed.toString())} فایل به‌روز شد"
-                } else {
-                    "تغییری اعمال نشد؛ اگر سیستم اجازه خواست، تأییدش کن و دوباره بزن"
+                message = when {
+                    tags != null && changed > 0 ->
+                        "تگ ${faDigits(changed.toString())} فایل عوض شد"
+                    tags != null && !approved ->
+                        "تغییر در کتابخانهٔ آوا ذخیره شد (اجازهٔ سیستم برای تغییر خود فایل داده نشد)"
+                    tags != null ->
+                        "تغییر در کتابخانهٔ آوا ذخیره شد؛ سیستم اجازهٔ تغییر خود فایل را نداد"
+                    changed > 0 ->
+                        "شمارهٔ ${faDigits(changed.toString())} فایل تنظیم شد"
+                    else ->
+                        "تغییری اعمال نشد" + if (errors.isNotEmpty()) "؛ ${errors.first()}" else ""
                 }
                 busy = false
-                if (changed > 0) {
-                    delay(1_100)
+                if (changed > 0 || tags != null) {
+                    delay(1_200)
                     onDismiss()
                 }
             }
         }
+
         if (!TagWriter.needsApproval()) {
-            start()
+            start(approved = true)
             return
         }
         val request = runCatching {
             android.provider.MediaStore.createWriteRequest(context.contentResolver, uris)
         }.getOrNull()
         if (request == null) {
-            start()
+            start(approved = true)
             return
         }
         message = null
-        pending = { start() }
+        pending = { approved -> start(approved) }
         runCatching {
             approvalLauncher.launch(
                 IntentSenderRequest.Builder(request.intentSender).build()
             )
         }.onFailure {
             pending = null
-            message = "پنجرهٔ اجازهٔ سیستم باز نشد؛ دوباره تلاش کن"
+            // If the system dialog cannot open, still keep the edit in the app.
+            start(approved = true)
         }
     }
 
@@ -223,9 +262,7 @@ fun TagEditorSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = {
                         val start = startNumber.toIntOrNull()?.coerceAtLeast(1) ?: 1
-                        runWrite(tracks.map { it.uri }) {
-                            TagWriter.numberSequentially(context, tracks.map { it.uri }, start)
-                        }
+                        runWrite(tracks.map { it.uri }, tags = null, numberStart = start)
                     }) { Text("شماره‌گذاری کن") }
                 }
             } else {
@@ -262,9 +299,7 @@ fun TagEditorSheet(
                         if (tags.isEmpty) {
                             message = "چیزی برای ذخیره نیست"
                         } else {
-                            runWrite(tracks.map { it.uri }) {
-                                TagWriter.apply(context, tracks.map { it.uri }, tags)
-                            }
+                            runWrite(tracks.map { it.uri }, tags)
                         }
                     }) {
                         Text("ذخیره در فایل")

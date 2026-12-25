@@ -671,6 +671,64 @@ class LibraryStore(context: Context) {
         prefs.edit().putString("subcs_$videoId", charset).apply()
     }
 
+    // ---------- tag edits ----------
+
+    /**
+     * Tag changes the user made, keyed by the track's content URI.
+     *
+     * They are layered on top of what MediaStore returns when the library is
+     * read, so a new title (or artist, album, …) shows up right away and
+     * stays after a restart even on phones where the system refuses to
+     * rewrite the tags of a file owned by another app.
+     */
+    fun tagOverrides(): Map<String, TagWriter.Tags> {
+        val raw = prefs.getString(KEY_TAG_OVERRIDES, null) ?: return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            obj.keys().asSequence().mapNotNull { key ->
+                val o = obj.optJSONObject(key) ?: return@mapNotNull null
+                key to TagWriter.Tags(
+                    title = if (o.has("title")) o.optString("title") else null,
+                    artist = if (o.has("artist")) o.optString("artist") else null,
+                    album = if (o.has("album")) o.optString("album") else null,
+                    trackNumber = if (o.has("trackNumber")) o.optInt("trackNumber") else null,
+                    year = if (o.has("year")) o.optInt("year") else null,
+                    genre = if (o.has("genre")) o.optString("genre") else null
+                )
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    /** Merges [tags] into the saved edit of [uri] and returns the new set. */
+    fun mergeTagOverride(uri: String, tags: TagWriter.Tags) {
+        val all = tagOverrides().toMutableMap()
+        val old = all[uri] ?: TagWriter.Tags()
+        all[uri] = TagWriter.Tags(
+            title = tags.title ?: old.title,
+            artist = tags.artist ?: old.artist,
+            album = tags.album ?: old.album,
+            trackNumber = tags.trackNumber ?: old.trackNumber,
+            year = tags.year ?: old.year,
+            genre = tags.genre ?: old.genre
+        )
+        val root = JSONObject()
+        all.forEach { (key, t) ->
+            val o = JSONObject()
+            t.title?.let { o.put("title", it) }
+            t.artist?.let { o.put("artist", it) }
+            t.album?.let { o.put("album", it) }
+            t.trackNumber?.let { o.put("trackNumber", it) }
+            t.year?.let { o.put("year", it) }
+            t.genre?.let { o.put("genre", it) }
+            root.put(key, o)
+        }
+        prefs.edit().putString(KEY_TAG_OVERRIDES, root.toString()).apply()
+    }
+
+    fun clearTagOverrides() {
+        prefs.edit().remove(KEY_TAG_OVERRIDES).apply()
+    }
+
     /** Last track shown, used by the home-screen widget. */
     var lastTitle: String
         get() = prefs.getString(KEY_LAST_TITLE, "").orEmpty()
@@ -749,5 +807,6 @@ class LibraryStore(context: Context) {
         private const val KEY_EQ_CUSTOM_ACTIVE = "eq_custom_active"
         private const val KEY_PLAY_COUNTS = "play_counts"
         private const val KEY_TRACK_EQ_PRESETS = "track_eq_presets"
+        private const val KEY_TAG_OVERRIDES = "tag_overrides"
     }
 }

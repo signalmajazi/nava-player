@@ -67,8 +67,37 @@ object MediaStoreSource {
             loadAudioFromVolume(context, volume, index, out, seen)
             loadUntypedAudio(context, volume, index, out, seen)
         }
+        applyTagOverrides(context, out)
         out.sortWith(compareBy({ it.title.lowercase() }, { it.artist.lowercase() }))
         out
+    }
+
+    /**
+     * Layers the tag edits the user made inside AVA over the scanned rows.
+     * Without this a file whose tags the system will not rewrite (Android
+     * 11+ files owned by another app, or a scanner that re-reads the old
+     * ID3 tag) would keep showing its old title forever.
+     */
+    private fun applyTagOverrides(context: Context, tracks: MutableList<AudioTrack>) {
+        val overrides = runCatching { LibraryStore(context).tagOverrides() }
+            .getOrDefault(emptyMap())
+        if (overrides.isEmpty()) return
+        for (i in tracks.indices) {
+            val edited = overrides[tracks[i].uri.toString()] ?: continue
+            val track = tracks[i]
+            tracks[i] = track.copy(
+                title = edited.title?.let { if (it.isBlank()) "بدون عنوان" else it } ?: track.title,
+                artist = edited.artist?.let {
+                    if (it.isBlank() || it == "<unknown>") "خواننده ناشناس" else it
+                } ?: track.artist,
+                album = edited.album?.let {
+                    if (it.isBlank() || it == "<unknown>") "آلبوم ناشناس" else it
+                } ?: track.album,
+                trackNumber = edited.trackNumber ?: track.trackNumber,
+                year = edited.year ?: track.year,
+                genre = edited.genre ?: track.genre
+            )
+        }
     }
 
     @Suppress("DEPRECATION")

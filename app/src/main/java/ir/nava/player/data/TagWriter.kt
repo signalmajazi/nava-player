@@ -15,6 +15,12 @@ import kotlinx.coroutines.withContext
  * also shows up in other players and in the system file browser. On Android
  * 11+ the system asks the user for permission once per batch; nothing is
  * written silently.
+ *
+ * Some phones (and files created by other apps) still refuse a direct row
+ * update even after that permission. Every write therefore tries the item
+ * URI, the "external" alias of the primary volume and a collection update
+ * with an id selection before it reports failure, and the app keeps its own
+ * copy of the edited tags so the change is never lost.
  */
 object TagWriter {
 
@@ -29,6 +35,14 @@ object TagWriter {
         val isEmpty: Boolean
             get() = title == null && artist == null && album == null &&
                 trackNumber == null && year == null && genre == null
+    }
+
+    /** How many rows changed and, if any failed, why. */
+    data class WriteResult(
+        val changed: Int,
+        val errors: List<String> = emptyList()
+    ) {
+        val ok: Boolean get() = changed > 0
     }
 
     fun values(tags: Tags): ContentValues {
@@ -47,22 +61,70 @@ object TagWriter {
         return values
     }
 
-    /** Applies [tags] to every uri in [uris]. Returns how many rows changed. */
+    /** Applies [tags] to every uri in [uris]. */
     suspend fun apply(
         context: Context,
         uris: List<Uri>,
         tags: Tags
-    ): Int = withContext(Dispatchers.IO) {
+    ): WriteResult = withContext(Dispatchers.IO) {
         val values = values(tags)
-        if (values.size() == 0) return@withContext 0
+        if (values.size() == 0) return@withContext WriteResult(0)
         var changed = 0
+        val errors = ArrayList<String>()
         uris.forEach { uri ->
-            val ok = runCatching {
-                context.contentResolver.update(uri, values, null, null)
-            }.getOrDefault(0)
-            if (ok > 0) changed++
+            val (ok, error) = updateOne(context, uri, values)
+            if (ok) changed++ else if (error != null) errors.add(error)
         }
-        changed
+        WriteResult(changed, errors)
+    }
+
+    /**
+     * Applies [values] to one row. Returns true on success, or false with the
+     * last platform error so the sheet can explain what happened.
+     */
+    private fun updateOne(
+        context: Context,
+        uri: Uri,
+        values: ContentValues
+    ): Pair<Boolean, String?> {
+        var lastError: String? = null
+        fun attempt(target: Uri, selection: String?, args: Array<String>?): Boolean {
+            return try {
+                context.contentResolver.update(target, values, selection, args) > 0
+            } catch (t: Throwable) {
+                lastError = t.javaClass.simpleName + (t.message?.let { ": $it" } ?: "")
+                false
+            }
+        }
+
+        if (attempt(uri, null, null)) return true to null
+
+        val segments = uri.pathSegments
+        val targets = ArrayList<Uri>(2)
+        targets.add(uri)
+        // The primary volume is scanned as content://media/external_primary/...
+        // but some MediaProvider versions only accept the canonical
+        // content://media/external/... form for a write.
+        if (segments.size >= 2 && segments[0] == "external_primary") {
+            val alias = uri.buildUpon()
+                .path((listOf("external") + segments.drop(1)).joinToString("/"))
+                .build()
+            targets.add(alias)
+        }
+
+        for (target in targets) {
+            val segs = target.pathSegments
+            if (segs.size < 2) continue
+            val id = segs.last()
+            val collection = target.buildUpon()
+                .path(segs.dropLast(1).joinToString("/"))
+                .clearQuery()
+                .build()
+            if (attempt(collection, "${MediaStore.MediaColumns._ID}=?", arrayOf(id))) {
+                return true to null
+            }
+        }
+        return false to lastError
     }
 
     /**
@@ -79,10 +141,8 @@ object TagWriter {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.TRACK, start + index)
             }
-            val ok = runCatching {
-                context.contentResolver.update(uri, values, null, null)
-            }.getOrDefault(0)
-            if (ok > 0) changed++
+            val (ok, _) = updateOne(context, uri, values)
+            if (ok) changed++
         }
         changed
     }

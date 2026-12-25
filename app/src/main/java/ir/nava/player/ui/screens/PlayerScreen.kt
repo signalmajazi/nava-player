@@ -8,7 +8,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -45,6 +56,8 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
@@ -103,6 +116,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ir.nava.player.data.AudioTrack
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.playback.EqualizerController
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.DjLightsLayer
@@ -112,6 +126,7 @@ import ir.nava.player.ui.components.KaraokeOverlay
 import ir.nava.player.ui.components.NowPlayingBars
 import ir.nava.player.ui.components.PlayerLyricsSection
 import ir.nava.player.ui.components.PlayerOptionsSheet
+import ir.nava.player.ui.components.RgbLightsLayer
 import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
 import ir.nava.player.ui.components.rememberPlaybackPosition
@@ -141,6 +156,18 @@ fun PlayerScreen(
     val styleId by library.playerStyle.collectAsState()
     val style = PlayerStyle.fromId(styleId)
     val layout = layoutFor(style)
+    val tagTick by library.tagTick.collectAsState()
+    var eqActive by remember { mutableStateOf(false) }
+    var controlsExpanded by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        val updateEq = {
+            eqActive = runCatching { EqualizerController.snapshot().enabled }.getOrDefault(false)
+        }
+        EqualizerController.addListener(updateEq)
+        updateEq()
+        onDispose { EqualizerController.removeListener(updateEq) }
+    }
     val themeMode by library.themeMode.collectAsState()
     val appDark = when (themeMode) {
         LibraryStore.THEME_DARK -> true
@@ -151,6 +178,12 @@ fun PlayerScreen(
     val allTracks by library.tracks.collectAsState()
     val currentTrack = remember(allTracks, currentId) {
         currentId?.let { id -> allTracks.firstOrNull { it.id == id } }
+    }
+
+    // After a tag edit the library list refreshes; push the new title/artist
+    // to the queue item that is playing so the player text changes at once.
+    LaunchedEffect(tagTick, allTracks) {
+        if (tagTick > 0) player.refreshQueueMetadata(allTracks)
     }
 
     var showSpeed by remember { mutableStateOf(false) }
@@ -221,12 +254,23 @@ fun PlayerScreen(
             )
         }
 
-        if (style == PlayerStyle.DJ) {
-            DjLightsLayer(
+        when (style) {
+            PlayerStyle.DJ -> DjLightsLayer(
                 accent = MaterialTheme.colorScheme.primary,
                 playing = state.isPlaying,
                 modifier = Modifier.fillMaxSize()
             )
+            PlayerStyle.HALO -> DjLightsLayer(
+                accent = MaterialTheme.colorScheme.primary,
+                playing = state.isPlaying,
+                modifier = Modifier.fillMaxSize(),
+                intensity = 0.45f
+            )
+            PlayerStyle.RGB -> RgbLightsLayer(
+                playing = state.isPlaying,
+                modifier = Modifier.fillMaxSize()
+            )
+            else -> Unit
         }
 
         Column(
@@ -451,56 +495,132 @@ fun PlayerScreen(
 
             Spacer(Modifier.height(18.dp))
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(skin.panelColor)
-                    .padding(horizontal = 4.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                PlayerAction(
-                    icon = Icons.Filled.Speed,
-                    label = "سرعت",
-                    detail = if (state.speed != 1f) formatSpeed(state.speed) else null,
-                    active = state.speed != 1f,
-                    skin = skin,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showSpeed = true }
-                )
-                PlayerAction(
-                    icon = Icons.Filled.Timer,
-                    label = "خواب",
-                    detail = if (sleepRemaining > 0) {
-                        "${sleepRemaining / 60}:${(sleepRemaining % 60).toString().padStart(2, '0')}"
-                    } else null,
-                    active = sleepRemaining > 0,
-                    skin = skin,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showSleep = true }
-                )
-                PlayerAction(
-                    icon = Icons.Filled.Tune,
-                    label = "اکولایزر",
-                    detail = null,
-                    active = false,
-                    skin = skin,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showEq = true }
-                )
-                PlayerAction(
-                    icon = Icons.Filled.QueueMusic,
-                    label = "صف",
-                    detail = if (queue.isNotEmpty()) "${queue.size}" else null,
-                    active = false,
-                    skin = skin,
-                    modifier = Modifier.weight(1f),
-                    onClick = { showQueue = true }
-                )
+                AnimatedVisibility(
+                    visible = controlsExpanded,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(skin.panelColor)
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PlayerAction(
+                            icon = Icons.Filled.Speed,
+                            label = "سرعت",
+                            detail = if (state.speed != 1f) formatSpeed(state.speed) else null,
+                            active = state.speed != 1f,
+                            skin = skin,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showSpeed = true }
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.Timer,
+                            label = "خواب",
+                            detail = if (sleepRemaining > 0) {
+                                "${sleepRemaining / 60}:${(sleepRemaining % 60).toString().padStart(2, '0')}"
+                            } else null,
+                            active = sleepRemaining > 0,
+                            skin = skin,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showSleep = true }
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.Tune,
+                            label = "اکولایزر",
+                            detail = null,
+                            active = eqActive,
+                            skin = skin,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showEq = true }
+                        )
+                        PlayerAction(
+                            icon = Icons.Filled.QueueMusic,
+                            label = "صف",
+                            detail = if (queue.isNotEmpty()) "${queue.size}" else null,
+                            active = false,
+                            skin = skin,
+                            modifier = Modifier.weight(1f),
+                            onClick = { showQueue = true }
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(if (controlsExpanded) 12.dp else 4.dp))
+
+                // One dropdown button: the four controls live inside it and
+                // the lights underneath show which ones are on.
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(skin.panelColor)
+                        .clickable { controlsExpanded = !controlsExpanded }
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (controlsExpanded) Icons.Filled.KeyboardArrowDown
+                        else Icons.Filled.KeyboardArrowUp,
+                        contentDescription = if (controlsExpanded) "بستن کنترل‌ها"
+                        else "باز کردن کنترل‌ها",
+                        tint = skin.onColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (controlsExpanded) "بستن کنترل‌ها" else "کنترل‌ها",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = skin.onColor,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(20.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    ControlLight(
+                        label = "سرعت",
+                        active = state.speed != 1f || state.pitch != 1f,
+                        skin = skin,
+                        rgb = style == PlayerStyle.RGB,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                    ControlLight(
+                        label = "خواب",
+                        active = sleepRemaining > 0,
+                        skin = skin,
+                        rgb = style == PlayerStyle.RGB,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                    ControlLight(
+                        label = "اکولایزر",
+                        active = eqActive,
+                        skin = skin,
+                        rgb = style == PlayerStyle.RGB,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                    ControlLight(
+                        label = "صف",
+                        active = queue.isNotEmpty(),
+                        skin = skin,
+                        rgb = style == PlayerStyle.RGB,
+                        accent = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
         }
     }
 
@@ -561,7 +681,7 @@ fun PlayerScreen(
     }
 
     if (showSpeed) {
-        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        val speeds = listOf(0.5f, 0.6f, 0.75f, 0.8f, 1f, 1.2f, 1.25f, 1.5f, 1.75f, 2f)
         ModalBottomSheet(
             onDismissRequest = { showSpeed = false },
             sheetState = rememberModalBottomSheetState(),
@@ -578,8 +698,11 @@ fun PlayerScreen(
                     SheetOptionRow(
                         label = when (speed) {
                             0.5f -> "نیم برابر"
+                            0.6f -> "۰٫۶ برابر"
                             0.75f -> "سه‌چهارم"
+                            0.8f -> "۰٫۸ برابر"
                             1f -> "عادی"
+                            1.2f -> "۱٫۲ برابر"
                             1.25f -> "۱٫۲۵ برابر"
                             1.5f -> "یک‌ونیم برابر"
                             1.75f -> "۱٫۷۵ برابر"
@@ -617,7 +740,7 @@ fun PlayerScreen(
     }
 
     if (showSleep) {
-        val options = listOf(5, 10, 15, 30, 45, 60)
+        val options = listOf(5, 10, 15, 30, 45, 60, 90, 120)
         ModalBottomSheet(
             onDismissRequest = { showSleep = false },
             sheetState = rememberModalBottomSheetState(),
@@ -649,7 +772,9 @@ fun PlayerScreen(
                         15 -> "۱۵ دقیقه"
                         30 -> "۳۰ دقیقه"
                         45 -> "۴۵ دقیقه"
-                        else -> "۱ ساعت"
+                        60 -> "۱ ساعت"
+                        90 -> "۱ ساعت و نیم"
+                        else -> "۲ ساعت"
                     }
                     SheetOptionRow(
                         label = label,
@@ -951,6 +1076,51 @@ private fun PlayerSeekBar(
                 color = skin.mutedColor
             )
         }
+    }
+}
+
+/**
+ * A small status light under the controls dropdown. It glows in the accent
+ * colour when its feature is on; in the RGB skin the light slowly cycles
+ * through red, green and blue instead.
+ */
+@Composable
+private fun ControlLight(
+    label: String,
+    active: Boolean,
+    skin: PlayerSkin,
+    rgb: Boolean,
+    accent: Color
+) {
+    val hue by rememberInfiniteTransition(label = "controlLightHue").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "controlLightHueValue"
+    )
+    val lightColor = when {
+        !active -> skin.mutedColor.copy(alpha = 0.35f)
+        rgb -> Color.hsv(hue, 0.80f, 1f)
+        else -> accent
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .shadow(if (active) 8.dp else 0.dp, CircleShape)
+                .clip(CircleShape)
+                .background(lightColor)
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (active) lightColor else skin.mutedColor.copy(alpha = 0.8f),
+            maxLines = 1
+        )
     }
 }
 

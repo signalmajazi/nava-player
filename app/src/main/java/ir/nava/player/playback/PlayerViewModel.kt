@@ -520,6 +520,29 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---------- metadata refresh ----------
+
+    /**
+     * After the user edits a song's tags, swaps the metadata of the queue
+     * items that belong to it so the player and queue show the new title and
+     * artist immediately, without restarting playback.
+     */
+    fun refreshQueueMetadata(tracks: List<AudioTrack>) {
+        val c = controller ?: return
+        if (c.mediaItemCount == 0) return
+        val byId = tracks.associateBy { it.id.toString() }
+        for (i in 0 until c.mediaItemCount) {
+            val item = runCatching { c.getMediaItemAt(i) }.getOrNull() ?: continue
+            val updated = byId[item.mediaId] ?: continue
+            val old = item.mediaMetadata
+            if (old.title?.toString() == updated.title &&
+                old.artist?.toString() == updated.artist &&
+                old.albumTitle?.toString() == updated.album
+            ) continue
+            runCatching { c.replaceMediaItem(i, updated.toMediaItem()) }
+        }
+    }
+
     // ---------- resume ----------
 
     private fun saveCurrentPosition() {

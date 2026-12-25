@@ -65,6 +65,18 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _playerStyle = MutableStateFlow(store.playerStyle)
     val playerStyle: StateFlow<Int> = _playerStyle.asStateFlow()
 
+    private val _tagTick = MutableStateFlow(0)
+
+    /** Bumped after a tag edit so the player refreshes the playing song's title. */
+    val tagTick: StateFlow<Int> = _tagTick.asStateFlow()
+
+    /** Remembers a tag edit in the app and reloads the library right away. */
+    fun saveTagOverrides(uris: List<String>, tags: ir.nava.player.data.TagWriter.Tags) {
+        uris.forEach { store.mergeTagOverride(it, tags) }
+        _tagTick.value = _tagTick.value + 1
+        refresh()
+    }
+
     private val _links = MutableStateFlow(store.recentLinks())
     val links: StateFlow<List<LinkEntry>> = _links.asStateFlow()
 

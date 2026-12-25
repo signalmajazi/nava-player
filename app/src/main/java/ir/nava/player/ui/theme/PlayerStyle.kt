@@ -23,7 +23,9 @@ enum class PlayerStyle(
     COMPACT(3, "CD", "کاور دایره‌ای براق با حلقهٔ نور و فضای تیره"),
     MINIMAL(4, "مینیمال", "کاور بزرگ و تمیز با فضای خالی و کنترل‌های آرام"),
     NEON(5, "نئون", "قاب تیره با نور نئونی متحرک دور کاور"),
-    DJ(6, "دی‌جی", "نورها، پرتوها و نوارهای اکولایزر با صدای آهنگ بالا و پایین می‌شوند");
+    DJ(6, "دی‌جی", "نورها، پرتوها و نوارهای اکولایزر با صدای آهنگ بالا و پایین می‌شوند"),
+    HALO(7, "حلقهٔ نور", "کاور دایره‌ای داخل حلقه‌ای از نورهای نقطه‌ای که با صدای آهنگ روشن می‌شوند"),
+    RGB(8, "نور رنگی", "همان حلقهٔ نور با کاور دایره‌ای و نورهایی که بین قرمز، سبز و آبی می‌چرخند");
 
     companion object {
         fun fromId(id: Int): PlayerStyle =
@@ -100,9 +102,27 @@ fun layoutFor(style: PlayerStyle): PlayerLayout = when (style) {
     PlayerStyle.DJ -> PlayerLayout(
         coverWidthFraction = 0.70f,
         coverCorner = 26.dp,
-        circularCover = false,
+        circularCover = true,
         blurBackground = true,
         scrimAlpha = 0.74f,
+        showVinylRings = false,
+        showCassetteFrame = false
+    )
+    PlayerStyle.HALO -> PlayerLayout(
+        coverWidthFraction = 0.78f,
+        coverCorner = 50.dp,
+        circularCover = true,
+        blurBackground = false,
+        scrimAlpha = 0.80f,
+        showVinylRings = false,
+        showCassetteFrame = false
+    )
+    PlayerStyle.RGB -> PlayerLayout(
+        coverWidthFraction = 0.78f,
+        coverCorner = 50.dp,
+        circularCover = true,
+        blurBackground = false,
+        scrimAlpha = 0.82f,
         showVinylRings = false,
         showCassetteFrame = false
     )
@@ -148,6 +168,20 @@ fun minimalBackdrop(accent: Color, background: Color): Brush = Brush.verticalGra
 /** Dark backdrop for the neon skin, with the accent bleeding in at the top. */
 fun neonBackdrop(accent: Color): Brush = Brush.verticalGradient(
     listOf(accent.copy(alpha = 0.22f), Color(0xFF0B0E14), Color(0xFF05070B))
+)
+
+/** Dark backdrop for the halo skin: near black with a cool glow up top. */
+fun haloBackdrop(accent: Color): Brush = Brush.verticalGradient(
+    listOf(
+        accent.copy(alpha = 0.16f).compositeOver(Color(0xFF0D1117)),
+        Color(0xFF080B10),
+        Color(0xFF04060A)
+    )
+)
+
+/** Dark backdrop for the RGB skin; the animated lights add the colour. */
+fun rgbBackdrop(): Brush = Brush.verticalGradient(
+    listOf(Color(0xFF120A14), Color(0xFF07090E), Color(0xFF040508))
 )
 
 /** Dark club backdrop for the DJ skin; the lights layer does the rest. */
@@ -254,6 +288,28 @@ fun skinFor(
         trackColor = Color(0xFF342A4D),
         panelColor = Color(0xFF120D20),
         tileColor = Color(0xFF1E1733),
+        dark = true
+    )
+    PlayerStyle.HALO -> PlayerSkin(
+        backdrop = haloBackdrop(accent),
+        scrim = Color(0xFF05070A),
+        onColor = DarkOn,
+        mutedColor = DarkMuted,
+        chipColor = Color(0xFF1C222B),
+        trackColor = Color(0xFF333B48),
+        panelColor = Color(0xFF10141B),
+        tileColor = Color(0xFF1A2029),
+        dark = true
+    )
+    PlayerStyle.RGB -> PlayerSkin(
+        backdrop = rgbBackdrop(),
+        scrim = Color(0xFF040508),
+        onColor = DarkOn,
+        mutedColor = Color(0xFFB3B8C6),
+        chipColor = Color(0xFF1B1F28),
+        trackColor = Color(0xFF30343F),
+        panelColor = Color(0xFF0D1016),
+        tileColor = Color(0xFF171B23),
         dark = true
     )
 }

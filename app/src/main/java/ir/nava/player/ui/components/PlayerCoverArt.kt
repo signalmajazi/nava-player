@@ -74,6 +74,8 @@ fun PlayerCoverArt(
         PlayerStyle.MINIMAL -> MinimalArt(artworkUri, accent, modifier, corner, playing)
         PlayerStyle.NEON -> NeonArt(artworkUri, accent, modifier, corner, playing)
         PlayerStyle.DJ -> DjArt(artworkUri, accent, modifier, corner, playing)
+        PlayerStyle.HALO -> HaloArt(artworkUri, accent, modifier, playing, rgb = false)
+        PlayerStyle.RGB -> HaloArt(artworkUri, accent, modifier, playing, rgb = true)
     }
 }
 
@@ -930,17 +932,18 @@ private fun DjArt(
             )
         }
 
-        // The cover itself, gently pumping on loud moments.
+        // The cover itself, gently pumping on loud moments. It is a round
+        // disc inside the ring, matching the circular artwork look.
         Box(
             modifier = Modifier
-                .fillMaxSize(0.60f)
+                .fillMaxSize(0.62f)
                 .graphicsLayer {
                     val scale = 1f + 0.035f * beat
                     scaleX = scale
                     scaleY = scale
                 }
-                .shadow(18.dp, RoundedCornerShape(corner), clip = false)
-                .clip(RoundedCornerShape(corner))
+                .shadow(18.dp, CircleShape, clip = false)
+                .clip(CircleShape)
         ) {
             ArtImage(
                 artworkUri = artworkUri,
@@ -948,6 +951,152 @@ private fun DjArt(
                 placeholder = Brush.linearGradient(
                     listOf(Color(0xFF2B1A4D), Color(0xFF0F2F44))
                 )
+            )
+        }
+    }
+}
+
+/* ---------------- halo / rgb ring ---------------- */
+
+/**
+ * Circular cover inside a ring of short light ticks.
+ *
+ * With [rgb] false the ring stays in the accent colour; with [rgb] true every
+ * tick cycles through red, green and blue around the ring and in time, and
+ * the glow behind the disc follows the same colours. The ticks brighten and
+ * grow with [AudioLevel] while the song plays.
+ */
+@Composable
+private fun HaloArt(
+    artworkUri: String?,
+    accent: Color,
+    modifier: Modifier,
+    playing: Boolean,
+    rgb: Boolean
+) {
+    val level by AudioLevel.level.collectAsState()
+    val beat by animateFloatAsState(
+        targetValue = if (playing) level else 0f,
+        animationSpec = tween(90),
+        label = "haloBeat"
+    )
+    val spin = rememberSpin(playing, if (rgb) 34f else 14f)
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width / 2f, size.height / 2f)
+            val maxR = size.minDimension / 2f
+            val idle = if (playing) {
+                0.34f + 0.22f * (0.5f + 0.5f * sin(Math.toRadians(spin.floatValue * 2.0)).toFloat())
+            } else {
+                0f
+            }
+            val energy = if (beat > 0.03f) beat else idle
+
+            if (rgb) {
+                // Three soft colour lamps drifting around the cover.
+                for (i in 0 until 3) {
+                    val angle = Math.toRadians(spin.floatValue + i * 120.0)
+                    val lampCenter = Offset(
+                        center.x + cos(angle).toFloat() * maxR * 0.72f,
+                        center.y + sin(angle).toFloat() * maxR * 0.72f
+                    )
+                    val color = Color.hsv((spin.floatValue * 1.6f + i * 120f) % 360f, 0.85f, 1f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            listOf(
+                                color.copy(alpha = 0.26f + 0.32f * energy),
+                                Color.Transparent
+                            ),
+                            center = lampCenter,
+                            radius = maxR * 0.78f
+                        ),
+                        radius = maxR * 0.78f,
+                        center = lampCenter
+                    )
+                }
+            } else {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        listOf(
+                            accent.copy(alpha = 0.20f + 0.30f * energy),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = maxR * 0.98f
+                    ),
+                    radius = maxR * 0.98f,
+                    center = center
+                )
+            }
+
+            // Ring of short rounded ticks around the round cover.
+            val tickCount = 56
+            val baseR = maxR * 0.80f
+            rotate(spin.floatValue * 0.35f, center) {
+                for (i in 0 until tickCount) {
+                    val angle = Math.toRadians(i.toDouble() / tickCount * 360.0)
+                    val dir = Offset(cos(angle).toFloat(), sin(angle).toFloat())
+                    val wave = 0.5f + 0.5f * sin(i * 0.72f + spin.floatValue / 24f)
+                    val len = maxR * (0.042f + 0.085f * energy * (0.35f + 0.65f * wave))
+                    val color = if (rgb) {
+                        Color.hsv(
+                            ((i.toFloat() / tickCount * 360f) + spin.floatValue * 1.8f) % 360f,
+                            0.80f,
+                            1f
+                        ).copy(alpha = 0.40f + 0.60f * (0.30f + 0.70f * wave))
+                    } else if (wave > 0.62f || i % 5 == 0) {
+                        accent.copy(alpha = 0.55f + 0.45f * wave)
+                    } else {
+                        Color.White.copy(alpha = 0.26f + 0.34f * wave)
+                    }
+                    drawLine(
+                        color = color,
+                        start = Offset(center.x + dir.x * baseR, center.y + dir.y * baseR),
+                        end = Offset(
+                            center.x + dir.x * (baseR + len),
+                            center.y + dir.y * (baseR + len)
+                        ),
+                        strokeWidth = maxR * 0.021f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+
+            // Thin line hugging the disc.
+            val ringColor = if (rgb) {
+                Color.hsv((spin.floatValue * 1.6f) % 360f, 0.70f, 1f)
+            } else {
+                accent
+            }
+            drawCircle(
+                color = ringColor.copy(alpha = 0.35f + 0.40f * energy),
+                radius = maxR * 0.735f,
+                center = center,
+                style = Stroke(width = 1.5.dp.toPx())
+            )
+        }
+
+        // Round cover in the middle.
+        Box(
+            modifier = Modifier
+                .fillMaxSize(0.62f)
+                .graphicsLayer {
+                    val scale = 1f + 0.030f * beat
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .shadow(20.dp, CircleShape, clip = false)
+                .clip(CircleShape)
+        ) {
+            ArtImage(
+                artworkUri = artworkUri,
+                modifier = Modifier.fillMaxSize(),
+                placeholder = if (rgb) {
+                    Brush.linearGradient(listOf(Color(0xFF5A1A6E), Color(0xFF0E2F3D)))
+                } else {
+                    Brush.linearGradient(listOf(Color(0xFF223248), Color(0xFF0B1320)))
+                }
             )
         }
     }

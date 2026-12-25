@@ -25,13 +25,17 @@ import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +83,15 @@ fun SettingsScreen(
     val lockEnabled = lock.isEnabled
     val biometric = lock.biometricEnabled
 
+    var query by remember { mutableStateOf("") }
+    // A simple keyword filter over the settings sections: typing «اکولایزر»
+    // or «قفل» leaves only the matching cards on screen.
+    fun hit(vararg words: String): Boolean {
+        val q = query.trim()
+        if (q.isEmpty()) return true
+        return words.any { it.contains(q, ignoreCase = true) }
+    }
+
     val themeLabel = when (themeMode) {
         LibraryStore.THEME_DARK -> "تیره"
         LibraryStore.THEME_LIGHT -> "روشن"
@@ -104,6 +117,20 @@ fun SettingsScreen(
             text = "هر بخش صفحهٔ جداگانهٔ خودش را دارد",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            leadingIcon = {
+                Icon(Icons.Filled.Search, contentDescription = null)
+            },
+            placeholder = { Text("جست‌وجوی تنظیمات…") },
+            modifier = Modifier.fillMaxWidth()
         )
 
         Spacer(Modifier.height(16.dp))
@@ -158,6 +185,7 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        if (hit("ویرایشگر", "ویرایش", "برش", "ادغام", "میکس", "ضبط", "ویدیو", "صدا")) {
         SettingsGroup(title = "ساخت و ویرایش آهنگ و ویدیو") {
             SettingsNavRow(
                 icon = Icons.Filled.Edit,
@@ -166,7 +194,9 @@ fun SettingsScreen(
                 onClick = onOpenEditor
             )
         }
+        }
 
+        if (hit("ظاهر", "قالب", "تم", "رنگ", "پس‌زمینه", "چیدمان", "سبک پخش", "استایل")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "ظاهر، رنگ و سبک پخش") {
             SettingsNavRow(
@@ -182,7 +212,9 @@ fun SettingsScreen(
                 onClick = onOpenStyles
             )
         }
+        }
 
+        if (hit("صدا", "اکولایزر", "بیس", "باس", "پهنای صدا", "محو", "سیستم پخش")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "صدا، اکولایزر و سیستم پخش") {
             SettingsNavRow(
@@ -192,7 +224,9 @@ fun SettingsScreen(
                 onClick = onOpenAudio
             )
         }
+        }
 
+        if (hit("کتابخانه", "اسکن", "پوشه", "تاریخچه", "لینک", "نشانی", "فایل")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "کتابخانه، اسکن و نشانی‌ها") {
             SettingsNavRow(
@@ -202,7 +236,9 @@ fun SettingsScreen(
                 onClick = onOpenLibrary
             )
         }
+        }
 
+        if (hit("هوش مصنوعی", "ترجمه", "دوبله", "متن ترانه", "زیرنویس", "آنلاین")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "هوش مصنوعی، ترجمه و زیرنویس") {
             SettingsNavRow(
@@ -212,7 +248,9 @@ fun SettingsScreen(
                 onClick = onOpenAi
             )
         }
+        }
 
+        if (hit("قفل", "امنیت", "رمز", "اثر انگشت", "حریم خصوصی", "داده")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "قفل، امنیت و حریم خصوصی") {
             SettingsNavRow(
@@ -233,7 +271,9 @@ fun SettingsScreen(
                 onClick = onOpenPrivacy
             )
         }
+        }
 
+        if (hit("حمایت", "دونیت", "پشتیبانی", "درباره", "ارتباط", "آوا")) {
         Spacer(Modifier.height(14.dp))
         SettingsGroup(title = "حمایت، پشتیبانی و دربارهٔ برنامه") {
             if (donate?.enabled == true) {
@@ -251,6 +291,7 @@ fun SettingsScreen(
                 subtitle = "امکانات آوا، راه‌های ارتباط و پشتیبانی",
                 onClick = onOpenAbout
             )
+        }
         }
 
         Spacer(Modifier.height(22.dp))
