@@ -29,3 +29,11 @@
 - API تازه ۲٫۲۵٫۰: `GET /api/sync/mine` فهرست اتاق‌های همگام کاربر (ساخته‌شده یا عضوشده) را با کد و وضعیت برمی‌گرداند؛ در نسخهٔ ۲٫۲۵٫۰ روی سرور دیپلوی شد.
 - هدیهٔ خوش‌آمد هنگام اولین ورود/ثبت‌نام خودکار اعطا می‌شود (`try_grant_gift`، جدول `user_gifts`) و پنجرهٔ تبریکش یک‌بار نشان داده می‌شود؛ `subscription_state` حالا `hours_left`/`seconds_left` و `limits` را هم برمی‌گرداند.
 - nginx/PHP: سقف آپلود ۱۱۰ مگابایت؛ `location /media/` به `/var/www/ava-player/media/` alias است و فایل‌ها با توکن تصادفی ۳۲ رقمی (`/media/<token>.<ext>`) مستقیم سرو می‌شوند (قابل حدس نیست، `autoindex off`). فایل‌های `common.php`، `public/index.php`، `admin/index.php` و `schema.sql` در مخزن `server/ava-player/` به‌روزند.
+
+## ۲۶ دسامبر ۲۰۲۶ — کد خودکار، مهمان اتاق، رد عکس
+- `POST /api/media/upload` بعد از ذخیره خودش کد شش‌رقمی می‌سازد و در `share` برمی‌گرداند (`create_media_share`)؛ `POST /api/media/send` هم از همان تابع استفاده می‌کند.
+- آپلود فقط آهنگ/فیلم: `media_upload_kind` پسوند و MIME را بررسی می‌کند و `image/*` (چه در فیلد `mime` چه `mime_content_type` فایل واقعی) با کد ۴۱۵ `invalid_type` رد می‌شود.
+- اتاق هم‌گام مهمان: ستون‌های تازهٔ `sync_members.guest_key` و `user_id DEFAULT 0` و تغییر کلید اصلی به `(room_id, user_id, guest_key)` — نیاز به مهاجرت روی دیتابیس زنده دارد:
+  `ALTER TABLE sync_members DROP PRIMARY KEY, MODIFY user_id INT UNSIGNED NOT NULL DEFAULT 0, ADD COLUMN guest_key VARCHAR(48) NOT NULL DEFAULT '', ADD PRIMARY KEY (room_id, user_id, guest_key);`
+- `POST /api/sync/join`، `GET /api/sync/state`، `POST /api/sync/leave|close` با هدر Authorization اختیاری + `guest_key` (۱۶ تا ۴۸ کاراکتر A-Za-z0-9_-) کار می‌کنند؛ مهمان‌ها `is_host=false` دارند و فقط گوش می‌دهند. `sync_state_for` حالا `is_guest` و `is_me` را هم برمی‌گرداند.
+- به‌روزرسانی `public/index.php` و `schema.sql` روی سرور پس از این نسخه لازم است.

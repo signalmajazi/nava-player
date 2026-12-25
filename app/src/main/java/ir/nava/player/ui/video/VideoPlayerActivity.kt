@@ -394,13 +394,15 @@ class VideoPlayerActivity : ComponentActivity() {
     /* ---------------- synchronized watch ---------------- */
 
     private fun startSync(code: String) {
-        val token = AccountStore(this).token
-        if (token.isBlank()) return
+        val account = AccountStore(this)
+        val token = account.token.ifBlank { null }
+        val guestKey = if (token == null) account.guestKey else ""
         syncJob?.cancel()
         syncJob = workScope.launch {
             var since = 0
             while (true) {
                 if (syncHost) {
+                    if (token == null) break
                     val updated = withContext(Dispatchers.IO) {
                         runCatching {
                             AccountApi.syncUpdate(
@@ -418,7 +420,9 @@ class VideoPlayerActivity : ComponentActivity() {
                     delay(1000L)
                 } else {
                     val res = withContext(Dispatchers.IO) {
-                        runCatching { AccountApi.syncState(token, code, since = since, wait = true) }
+                        runCatching {
+                            AccountApi.syncState(token, code, since = since, wait = true, guestKey = guestKey)
+                        }
                     }
                     val room = res.getOrNull()
                     val err = (res.exceptionOrNull() as? AccountApi.ApiError)?.code
@@ -1122,10 +1126,14 @@ class VideoPlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         syncJob?.cancel()
         syncCode?.takeIf { it.isNotBlank() }?.let { roomCode ->
-            val token = AccountStore(this).token
-            if (token.isNotBlank()) {
+            val account = AccountStore(this)
+            val token = account.token.ifBlank { null }
+            val guestKey = if (token == null) account.guestKey else ""
+            if (token != null || guestKey.isNotBlank()) {
                 val close = syncHost
-                Thread { runCatching { AccountApi.syncLeave(token, roomCode, close = close) } }.start()
+                Thread {
+                    runCatching { AccountApi.syncLeave(token, roomCode, close = close, guestKey = guestKey) }
+                }.start()
             }
             syncCode = null
         }

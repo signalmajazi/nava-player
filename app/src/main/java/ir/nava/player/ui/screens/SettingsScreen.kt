@@ -20,11 +20,13 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,7 +66,10 @@ fun SettingsScreen(
     onOpenSecurity: () -> Unit = {},
     onOpenPrivacy: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
-    onOpenAi: () -> Unit = {}
+    onOpenAi: () -> Unit = {},
+    onOpenSend: () -> Unit = {},
+    onOpenSync: () -> Unit = {},
+    onOpenStyles: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
@@ -187,6 +192,22 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
+        SettingsGroup(title = "دوستان و اتاق") {
+            SettingsNavRow(
+                icon = Icons.Filled.Send,
+                title = "ارسال به دوست",
+                subtitle = "فرستادن آهنگ و فیلم با کد شش‌رقمی خودکار",
+                onClick = onOpenSend
+            )
+            SettingsNavRow(
+                icon = Icons.Filled.Groups,
+                title = "اتاق هم‌گام",
+                subtitle = "پخش هم‌زمان آهنگ و فیلم با دوستان",
+                onClick = onOpenSync
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
         SettingsGroup(title = "ویرایشگر") {
             SettingsNavRow(
                 icon = Icons.Filled.Edit,
@@ -215,6 +236,12 @@ fun SettingsScreen(
                 title = "کتابخانه",
                 subtitle = "اسکن دوباره، تاریخچه و لینک‌ها",
                 onClick = onOpenLibrary
+            )
+            SettingsNavRow(
+                icon = Icons.Filled.Palette,
+                title = "سبک پخش",
+                subtitle = "سبک فعلی: ${PlayerStyle.fromId(playerStyleId).label}",
+                onClick = onOpenStyles
             )
             SettingsNavRow(
                 icon = Icons.Filled.AutoAwesome,

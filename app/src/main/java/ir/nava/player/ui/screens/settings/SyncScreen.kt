@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -60,15 +62,19 @@ import ir.nava.player.data.AccountApi
 import ir.nava.player.data.AccountStore
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.LibraryViewModel
+import ir.nava.player.ui.components.ConnectedPlayerDock
 import ir.nava.player.ui.components.SettingsGroup
 import ir.nava.player.ui.components.SettingsPage
 import ir.nava.player.ui.components.SettingsSectionHint
+import ir.nava.player.ui.components.UploadProgressCard
+import ir.nava.player.ui.components.UploadProgressInfo
 import ir.nava.player.ui.video.VideoPlayerActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * «پخش همگام»: the host picks a song or film and gets a 6-digit room code.
@@ -111,7 +117,10 @@ fun SyncScreen(
     var pickSource by remember { mutableIntStateOf(0) }
     var libraryKind by remember { mutableIntStateOf(0) }
     var libraryQuery by remember { mutableStateOf("") }
-    var uploadingTitle by remember { mutableStateOf<String?>(null) }
+    val handler = remember { Handler(Looper.getMainLooper()) }
+    var uploadInfo by remember { mutableStateOf<UploadProgressInfo?>(null) }
+    val uploadCancel = remember { AtomicBoolean(false) }
+    val guestKey = remember { store.guestKey }
     var sharedCode by remember { mutableStateOf<AccountApi.ApiShareCode?>(null) }
     var recentRooms by remember { mutableStateOf<List<AccountApi.ApiRoomSummary>>(emptyList()) }
 
@@ -230,7 +239,8 @@ fun SyncScreen(
             return
         }
         busy = true
-        uploadingTitle = title
+        uploadCancel.set(false)
+        uploadInfo = UploadProgressInfo(title = title, index = 1, total = 1, sentBytes = 0L, totalBytes = 0L)
         showNotice(null)
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -242,17 +252,25 @@ fun SyncScreen(
                         kind = kind,
                         title = title.take(150),
                         artist = artist.take(110),
-                        durationMs = durationMs
+                        durationMs = durationMs,
+                        onProgress = { sent, total ->
+                            handler.post {
+                                uploadInfo = uploadInfo?.copy(sentBytes = sent, totalBytes = total)
+                            }
+                        },
+                        isCancelled = { uploadCancel.get() }
                     )
                     if (asRoom) {
                         Triple(up.media, AccountApi.syncCreate(store.token, up.media.id), null)
                     } else {
-                        Triple(up.media, null, AccountApi.mediaSend(store.token, up.media.id))
+                        // The upload response already carries the automatic 6-digit code.
+                        val share = up.share ?: AccountApi.mediaSend(store.token, up.media.id)
+                        Triple(up.media, null, share)
                     }
                 }
             }
             busy = false
-            uploadingTitle = null
+            uploadInfo = null
             result.fold(
                 onSuccess = { (_, createdRoom, share) ->
                     loadMedia()
@@ -260,12 +278,15 @@ fun SyncScreen(
                         createdRoom != null -> enterRoom(createdRoom)
                         share != null -> {
                             sharedCode = share
-                            showNotice("کد ${toPersianDigits(share.code)} ساخته شد؛ برای دوستت بفرست.")
+                            showNotice("کد ${toPersianDigits(share.code)} خودکار ساخته شد؛ برای دوستت بفرست.")
                         }
                     }
                 },
                 onFailure = { error ->
-                    if ((error as? AccountApi.ApiError)?.status == 401) {
+                    val code = (error as? AccountApi.ApiError)?.code
+                    if (code == "cancelled") {
+                        showNotice("آپلود لغو شد.", true)
+                    } else if ((error as? AccountApi.ApiError)?.status == 401) {
                         store.clear()
                         showNotice("نشست منقضی شد؛ دوباره وارد شو.", true)
                     } else {
@@ -294,9 +315,11 @@ fun SyncScreen(
         }
         if (busy) return
         busy = true
+        val token = store.token.ifBlank { null }
+        val key = if (token == null) guestKey else ""
         scope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { AccountApi.syncJoin(store.token, code) }
+                runCatching { AccountApi.syncJoin(token, code, guestKey = key) }
             }
             busy = false
             result.fold(
@@ -305,7 +328,7 @@ fun SyncScreen(
                     enterRoom(r)
                 },
                 onFailure = { error ->
-                    if ((error as? AccountApi.ApiError)?.status == 401) {
+                    if ((error as? AccountApi.ApiError)?.status == 401 && token != null) {
                         store.clear()
                         showNotice("نشست منقضی شد؛ دوباره وارد شو.", true)
                     } else {
@@ -318,7 +341,8 @@ fun SyncScreen(
 
     fun leaveRoom() {
         val r = room ?: return
-        val token = store.token
+        val token = store.token.ifBlank { null }
+        val key = if (token == null) guestKey else ""
         val close = r.isHost
         room = null
         videoCode = null
@@ -326,21 +350,21 @@ fun SyncScreen(
             runCatching { player.pause() }
         }
         scope.launch {
-            withContext(Dispatchers.IO) { AccountApi.syncLeave(token, r.code, close = close) }
+            withContext(Dispatchers.IO) { AccountApi.syncLeave(token, r.code, close = close, guestKey = key) }
         }
         showNotice(if (close) "اتاق بسته شد." else "از اتاق خارج شدی.")
     }
 
     LaunchedEffect(Unit) {
+        val cfg = withContext(Dispatchers.IO) { runCatching { AccountApi.config() }.getOrNull() }
+        cfg?.let { syncEnabled = it.media.syncEnabled }
         if (store.loggedIn) {
-            val cfg = withContext(Dispatchers.IO) { runCatching { AccountApi.config() }.getOrNull() }
-            cfg?.let { syncEnabled = it.media.syncEnabled }
             loadMedia()
             loadRecentRooms()
-            if (initialCode.length == 6 && syncEnabled) {
-                codeInput = initialCode
-                joinRoom()
-            }
+        }
+        if (initialCode.length == 6 && syncEnabled) {
+            codeInput = initialCode
+            joinRoom()
         }
     }
 
@@ -372,15 +396,16 @@ fun SyncScreen(
         }
     }
 
-    // Member: follow the host's room state for a song.
+    // Member: follow the host's room state for a song (signed-in or guest).
     LaunchedEffect(room?.code, room?.isVideo, room?.isHost) {
         val r = room ?: return@LaunchedEffect
         if (r.isHost || r.isVideo) return@LaunchedEffect
-        val token = store.token
+        val token = store.token.ifBlank { null }
+        val key = if (token == null) guestKey else ""
         var since = r.version
         while (isActive) {
             val res = withContext(Dispatchers.IO) {
-                runCatching { AccountApi.syncState(token, r.code, since = since, wait = true) }
+                runCatching { AccountApi.syncState(token, r.code, since = since, wait = true, guestKey = key) }
             }
             val fresh = res.getOrNull()
             if (fresh == null) {
@@ -431,11 +456,14 @@ fun SyncScreen(
     DisposableEffect(Unit) {
         onDispose {
             val r = room
-            if (r != null && store.token.isNotBlank()) {
-                val token = store.token
+            if (r != null) {
+                val token = store.token.ifBlank { null }
+                val key = if (token == null) guestKey else ""
                 val close = r.isHost
                 scope.launch {
-                    withContext(Dispatchers.IO) { AccountApi.syncLeave(token, r.code, close = close) }
+                    withContext(Dispatchers.IO) {
+                        AccountApi.syncLeave(token, r.code, close = close, guestKey = key)
+                    }
                 }
             }
         }
@@ -446,6 +474,15 @@ fun SyncScreen(
         subtitle = "آهنگ یا فیلم را با دوستانت هم‌زمان ببین و بشنو",
         onBack = onBack
     ) {
+        ConnectedPlayerDock(
+            player = player,
+            onOpenPlayer = onOpenPlayer,
+            roomLabel = room?.let {
+                (if (it.isHost) "میزبان اتاق " else "عضو اتاق ") + toPersianDigits(it.code)
+            }
+        )
+        Spacer(Modifier.height(12.dp))
+
         if (notice != null) {
             Box(
                 modifier = Modifier
@@ -467,16 +504,7 @@ fun SyncScreen(
             }
         }
 
-        if (!loggedIn) {
-            SettingsGroup(title = "ورود لازم است") {
-                Text(
-                    text = "برای ساختن اتاق پخش همگام یا پیوستن به آن، اول از «آوای من» با شماره موبایلت وارد حساب شو.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            Spacer(Modifier.height(14.dp))
-        } else if (!syncEnabled) {
+        if (!syncEnabled) {
             SettingsGroup(title = "پخش همگام") {
                 Text(
                     text = "پخش همگام توسط مدیریت موقتاً غیرفعال شده است.",
@@ -484,13 +512,15 @@ fun SyncScreen(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+            Spacer(Modifier.height(14.dp))
         } else {
             val current = room
             if (current == null) {
                 /* ---------------- no room yet ---------------- */
                 SettingsGroup(title = "پیوستن به اتاق دوستت") {
                     Text(
-                        text = "اگر دوستت یک کد شش‌رقمی اتاق برایت فرستاده، همین‌جا واردش کن تا با هم هم‌زمان ببینید یا بشنوید.",
+                        text = "اگر دوستت یک کد شش‌رقمی اتاق برایت فرستاده، همین‌جا واردش کن تا با هم هم‌زمان ببینید یا بشنوید. " +
+                            "برای پیوستن و گوش دادن لازم نیست حساب بسازی؛ فقط کد اتاق را وارد کن.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -573,7 +603,17 @@ fun SyncScreen(
                     Spacer(Modifier.height(14.dp))
                 }
 
-                if (!subActive) {
+                if (!loggedIn) {
+                    SettingsGroup(title = "ساختن اتاق") {
+                        Text(
+                            text = "برای میزبانی اتاق پخش همگام اول از «آوای من» وارد حساب شو و اشتراک فعال بگیر. " +
+                                "برای مهمان شدن و گوش دادن همراه دوستت لازم نیست حساب داشته باشی؛ کد شش‌رقمی اتاق را همین بالا وارد کن.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(14.dp))
+                } else if (!subActive) {
                     SettingsGroup(title = "ساختن اتاق") {
                         Text(
                             text = "برای میزبانی اتاق پخش همگام اول اشتراک فعال بگیر. اگر عضو اتاق دوستت باشی، بدون اشتراک هم می‌توانی همراهش شوی.",
@@ -608,22 +648,12 @@ fun SyncScreen(
                         }
                         Spacer(Modifier.height(10.dp))
 
-                        if (uploadingTitle != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "در حال آپلود «${uploadingTitle.orEmpty()}»…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
+                        uploadInfo?.let { info ->
+                            UploadProgressCard(
+                                info = info,
+                                onCancel = { uploadCancel.set(true) }
+                            )
+                            Spacer(Modifier.height(10.dp))
                         }
 
                         if (pickSource == 0) {

@@ -50,6 +50,19 @@ class AccountStore(context: Context) {
 
     val loggedIn: Boolean get() = token.isNotBlank()
 
+    /**
+     * Random per-install key kept on the phone so a guest without an account
+     * can join a shared room with its 6-digit code and listen along.
+     */
+    val guestKey: String
+        get() {
+            val existing = prefs.getString(KEY_GUEST_KEY, "").orEmpty()
+            if (existing.length >= 16) return existing
+            val fresh = java.util.UUID.randomUUID().toString().replace("-", "")
+            prefs.edit().putString(KEY_GUEST_KEY, fresh).apply()
+            return fresh
+        }
+
     fun saveLogin(token: String, account: AccountApi.ApiAccount) {
         prefs.edit()
             .putString(KEY_TOKEN, token)
@@ -156,6 +169,7 @@ class AccountStore(context: Context) {
         private const val KEY_GIFT_POPUP_LINK = "gift_popup_link"
         private const val KEY_GIFT_POPUP_LINK_LABEL = "gift_popup_link_label"
         private const val KEY_GIFT_POPUP_IMAGE = "gift_popup_image"
+        private const val KEY_GUEST_KEY = "guest_key"
 
         /**
          * Bumped whenever the account changes, so every screen that reads it

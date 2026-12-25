@@ -49,7 +49,14 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.Redeem
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
@@ -112,7 +119,8 @@ fun AccountSettingsScreen(
     onBack: () -> Unit,
     onOpenSend: () -> Unit = {},
     onOpenSync: () -> Unit = {},
-    onOpenPlayer: () -> Unit = {}
+    onOpenPlayer: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val store = remember { AccountStore(context) }
@@ -638,6 +646,19 @@ fun AccountSettingsScreen(
                         }
                     }
 
+                    DrawerGroup(title = "آوا پلیر") {
+                        DrawerItem(
+                            icon = Icons.Filled.Settings,
+                            title = "تنظیمات آوا پلیر",
+                            subtitle = "ظاهر، صدا، اکولایزر، کتابخانه و پخش"
+                        ) { closeDrawer { onOpenSettings() } }
+                        DrawerItem(
+                            icon = Icons.Filled.Tune,
+                            title = "قابلیت‌های من",
+                            subtitle = "همهٔ امکانات در یک نگاه",
+                        ) { closeDrawer { tab = 1 } }
+                    }
+
                     DrawerGroup(title = "حساب") {
                         if (loggedIn) {
                             DrawerItem(
@@ -1148,6 +1169,49 @@ fun AccountSettingsScreen(
                             )
                         }
 
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            text = "دسترسی سریع",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            QuickTile(
+                                icon = Icons.Filled.Send,
+                                label = "ارسال به دوست",
+                                locked = !(activeNow && uploadAvailable),
+                                modifier = Modifier.weight(1f)
+                            ) { openSendChecked() }
+                            QuickTile(
+                                icon = Icons.Filled.Groups,
+                                label = "اتاق مشترک",
+                                locked = !(activeNow && syncAvailable),
+                                modifier = Modifier.weight(1f)
+                            ) { openSyncChecked() }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            QuickTile(
+                                icon = Icons.Filled.PlayCircle,
+                                label = "پلیر",
+                                locked = false,
+                                modifier = Modifier.weight(1f)
+                            ) { onOpenPlayer() }
+                            QuickTile(
+                                icon = Icons.Filled.Settings,
+                                label = "تنظیمات",
+                                locked = false,
+                                modifier = Modifier.weight(1f)
+                            ) { onOpenSettings() }
+                        }
+
                         if (giftReceived) {
                             Spacer(Modifier.height(14.dp))
                             Row(
@@ -1259,42 +1323,46 @@ fun AccountSettingsScreen(
                         }
                     } else {
                         /* ---------------- subscriber extras ---------------- */
-                        if (!activeNow) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(22.dp))
-                                    .background(MaterialTheme.colorScheme.surface)
-                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp))
-                                    .padding(18.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(54.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Lock,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(26.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            ProfileGold.copy(alpha = 0.22f),
+                                            MaterialTheme.colorScheme.surface
+                                        )
                                     )
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                Text(
-                                    text = "این بخش مخصوص اعضای اشتراک است",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    text = "با اشتراک فعال می‌توانی اتاق مشترک بسازی، آهنگ و فیلم را با کد شش‌رقمی بفرستی و از خود پلیر آهنگ بفرستی.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    textAlign = TextAlign.Center
-                                )
+                                .border(1.dp, ProfileGold.copy(alpha = 0.4f), RoundedCornerShape(22.dp))
+                                .padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = if (activeNow) Icons.Filled.WorkspacePremium else Icons.Filled.Lock,
+                                contentDescription = null,
+                                tint = if (activeNow) ProfileGold else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(32.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = if (activeNow) "تو عضو ویژهٔ آوا هستی" else "این قابلیت‌ها ویژهٔ اعضای اشتراک است",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = if (activeNow) {
+                                    "همهٔ امکانات زیر همین حالا برایت باز است؛ از منوی کناری یا دکمه‌ها استفاده کن."
+                                } else {
+                                    "با یک اشتراک فعال، همهٔ قابلیت‌های زیر بلافاصله باز می‌شود و تا پایان اشتراک در اختیار توست."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            if (!activeNow) {
                                 Spacer(Modifier.height(12.dp))
                                 Box(
                                     modifier = Modifier
@@ -1306,46 +1374,167 @@ fun AccountSettingsScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = "دیدن پلن‌های اشتراک",
+                                        text = "فعال‌سازی اشتراک و شروع استفاده",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = Color(0xFF1A1408),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
                             }
-                        } else {
-                            Text(
-                                text = "ابزارهای ویژهٔ تو",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
+                        }
+                        Spacer(Modifier.height(14.dp))
+
+                        Text(
+                            text = "مزایای اشتراک آوا",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        val perks = buildList {
+                            add(
+                                Triple(
+                                    Icons.Filled.Send,
+                                    "ارسال به دوست با کد خودکار",
+                                    "هر آهنگ یا فیلم را با کد شش‌رقمی بفرست؛ کد خودکار ساخته می‌شود."
+                                )
                             )
-                            Spacer(Modifier.height(8.dp))
-                            MenuCard {
-                                MenuRow(
-                                    icon = Icons.Filled.Send,
-                                    title = "ارسال به دوست",
-                                    subtitle = "آهنگ یا فیلم را با کد شش‌رقمی بفرست",
-                                    onClick = { openSendChecked() }
+                            add(
+                                Triple(
+                                    Icons.Filled.Groups,
+                                    "اتاق همگام برای همه",
+                                    "اتاق بساز؛ هر کسی فقط با کد اتاق وصل می‌شود و هم‌زمان گوش می‌دهد."
                                 )
-                                MenuDivider()
-                                MenuRow(
-                                    icon = Icons.Filled.Groups,
-                                    title = "اتاق مشترک",
-                                    subtitle = "اتاق بساز و از کتابخانهٔ برنامه آهنگ یا فیلم انتخاب کن",
-                                    onClick = { openSyncChecked() }
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.CloudUpload,
+                                    "آپلود واقعی با پیشرفت زنده",
+                                    "درصد، حجم آپلودشده و تعداد فایل‌های مانده را می‌بینی."
                                 )
-                                MenuDivider()
-                                MenuRow(
-                                    icon = Icons.Filled.PlayCircle,
-                                    title = "ارسال از پلیر",
-                                    subtitle = "آهنگِ در حال پخش را از منوی پلیر بفرست یا در اتاق بگذار",
-                                    onClick = { onOpenPlayer() }
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.DataUsage,
+                                    if (limitMaxUploadMb > 0) "هر فایل تا ${toPersianDigits(limitMaxUploadMb.toString())} مگابایت"
+                                    else "حجم فایل نامحدود",
+                                    if (limitMonthlyUploadMb > 0) "سهمیهٔ ماهانه تا ${toPersianDigits(limitMonthlyUploadMb.toString())} مگابایت"
+                                    else "سهمیهٔ ماهانه نامحدود"
                                 )
-                            }
-                            SettingsSectionHint(
-                                "در اتاق مشترک، میزبان می‌تواند آهنگ و فیلم‌های کتابخانهٔ آوا را انتخاب کند و برای همهٔ اعضا پخش کند؛ کد اتاق را با دوستت به اشتراک بگذار."
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.Devices,
+                                    "چند دستگاه هم‌زمان",
+                                    if (limitMaxDevices > 0) "تا ${toPersianDigits(limitMaxDevices.toString())} دستگاه"
+                                    else "بدون محدودیت دستگاه"
+                                )
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.Bolt,
+                                    "سهمیهٔ ویژهٔ هوش مصنوعی",
+                                    if (limitAiQuota > 0) "${toPersianDigits(limitAiQuota.toString())} بار در ماه"
+                                    else "قابل تنظیم در پلن‌ها"
+                                )
+                            )
+                            add(
+                                Triple(
+                                    Icons.Filled.Palette,
+                                    "پوسته و تنظیمات بیشتر",
+                                    "ظاهر، اکولایزر، پخش پس‌زمینه و کنترل‌های کامل آوا پلیر"
+                                )
                             )
                         }
+                        MenuCard {
+                            perks.forEachIndexed { index, (icon, title, subtitle) ->
+                                if (index > 0) MenuDivider()
+                                MenuRow(
+                                    icon = icon,
+                                    title = title,
+                                    subtitle = subtitle,
+                                    onClick = {
+                                        if (!activeNow) {
+                                            tab = 0
+                                        } else when (index) {
+                                            0 -> openSendChecked()
+                                            1 -> openSyncChecked()
+                                            2 -> openSendChecked()
+                                            else -> onOpenSettings()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+
+                        Text(
+                            text = "ابزارهای ویژهٔ تو",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        MenuCard {
+                            MenuRow(
+                                icon = Icons.Filled.Send,
+                                title = "ارسال به دوست",
+                                subtitle = "آهنگ یا فیلم را با کد شش‌رقمی بفرست",
+                                onClick = { openSendChecked() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.Groups,
+                                title = "اتاق مشترک",
+                                subtitle = "اتاق بساز و از کتابخانهٔ برنامه آهنگ یا فیلم انتخاب کن",
+                                onClick = { openSyncChecked() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.PlayCircle,
+                                title = "ارسال از پلیر",
+                                subtitle = "آهنگِ در حال پخش را از منوی پلیر بفرست یا در اتاق بگذار",
+                                onClick = { onOpenPlayer() }
+                            )
+                        }
+                        Spacer(Modifier.height(16.dp))
+
+                        Text(
+                            text = "تنظیمات آوا پلیر",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        MenuCard {
+                            MenuRow(
+                                icon = Icons.Filled.Palette,
+                                title = "ظاهر و پوسته",
+                                subtitle = "تم، رنگ، سبک پخش",
+                                onClick = { onOpenSettings() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.GraphicEq,
+                                title = "صدا و اکولایزر",
+                                subtitle = "اکولایزر، بیس و پهنای صدا",
+                                onClick = { onOpenSettings() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.LibraryMusic,
+                                title = "کتابخانه و اسکن",
+                                subtitle = "آهنگ‌ها، فیلم‌ها و تاریخچه",
+                                onClick = { onOpenSettings() }
+                            )
+                            MenuDivider()
+                            MenuRow(
+                                icon = Icons.Filled.Tune,
+                                title = "همهٔ تنظیمات",
+                                subtitle = "پخش، اعلان، حریم خصوصی و بیشتر",
+                                onClick = { onOpenSettings() }
+                            )
+                        }
+                        SettingsSectionHint(
+                            "در اتاق مشترک، میزبان آهنگ و فیلم‌های کتابخانهٔ آوا را انتخاب می‌کند و برای همهٔ اعضا پخش می‌شود؛ هر کسی با کد اتاق بدون حساب هم می‌تواند همراه شود."
+                        )
                     }
                 }
 
@@ -1799,6 +1988,50 @@ private fun MenuDivider() {
         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         modifier = Modifier.padding(horizontal = 16.dp)
     )
+}
+
+/** A compact access tile in «آوای من»: icon on top, label below, lock when gated. */
+@Composable
+private fun QuickTile(
+    icon: ImageVector,
+    label: String,
+    locked: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val tint = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else ProfileGold
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+            .clickable { onClick() }
+            .padding(vertical = 12.dp, horizontal = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (locked) Icons.Filled.Lock else icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1
+        )
+    }
 }
 
 @Composable

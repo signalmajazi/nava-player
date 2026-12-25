@@ -177,7 +177,8 @@ object AccountApi {
     data class ApiUploadResult(
         val media: ApiMedia,
         val quota: ApiQuota,
-        val limits: ApiLimits
+        val limits: ApiLimits,
+        val share: ApiShareCode? = null
     )
 
     data class ApiMediaPage(
@@ -360,7 +361,9 @@ object AccountApi {
         kind: String,
         title: String,
         artist: String,
-        durationMs: Long
+        durationMs: Long,
+        onProgress: ((sentBytes: Long, totalBytes: Long) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false }
     ): ApiUploadResult {
         val name = displayName(resolver, uri).ifBlank { "media" }
         val mime = resolver.getType(uri).orEmpty().ifBlank {
@@ -400,34 +403,60 @@ object AccountApi {
         val headerBytes = partHeader.toString().toByteArray(Charsets.UTF_8)
         val footerBytes = "\r\n--$boundary--\r\n".toByteArray(Charsets.UTF_8)
 
+        // Known file size lets us send a real Content-Length and show an exact
+        // percentage while uploading. Providers without a size fall back to
+        // chunked transfer and the UI shows the uploaded megabytes instead.
+        val fileBytes = fileSizeOf(resolver, uri)
+        val totalBytes = if (fileBytes > 0L) headerBytes.size + fileBytes + footerBytes.size else 0L
+        var sentBytes = 0L
+        var lastReport = 0L
+
         val connection = (URL(BASE + "/api/media/upload").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000
-            readTimeout = 180_000
+            readTimeout = 300_000
             doOutput = true
             setRequestProperty("Accept", "application/json")
             setRequestProperty("X-Ava-Client", CLIENT_KEY)
             if (deviceId.isNotBlank()) setRequestProperty("X-Ava-Device", deviceId)
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            setChunkedStreamingMode(256 * 1024)
+            if (totalBytes > 0L) {
+                setFixedLengthStreamingMode(totalBytes)
+            } else {
+                setChunkedStreamingMode(256 * 1024)
+            }
+        }
+        fun report(force: Boolean = false) {
+            val cb = onProgress ?: return
+            val now = System.currentTimeMillis()
+            if (!force && now - lastReport < 120L) return
+            lastReport = now
+            cb(sentBytes, totalBytes)
         }
         try {
+            report(force = true)
             connection.outputStream.use { out ->
                 out.write(headerBytes)
+                sentBytes += headerBytes.size
                 val input = resolver.openInputStream(uri)
                     ?: throw ApiError("فایل انتخاب‌شده خوانده نشد؛ دوباره انتخابش کن.", code = "file_unreadable")
                 input.use { stream ->
                     val buffer = ByteArray(256 * 1024)
                     while (true) {
+                        if (isCancelled()) throw ApiError("آپلود لغو شد.", code = "cancelled")
                         val read = stream.read(buffer)
                         if (read <= 0) break
                         out.write(buffer, 0, read)
+                        sentBytes += read
+                        report()
                     }
                 }
                 out.write(footerBytes)
+                sentBytes += footerBytes.size
                 out.flush()
             }
+            report(force = true)
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.use { input ->
@@ -447,10 +476,17 @@ object AccountApi {
                     status = status
                 )
             }
+            val media = parseMedia(json.optJSONObject("media") ?: JSONObject())
+            val share = parseShare(json.optJSONObject("share")) ?: run {
+                // Older server builds did not include the code with the upload;
+                // ask for it right away so the code is still fully automatic.
+                runCatching { mediaSend(token, media.id) }.getOrNull()
+            }
             return ApiUploadResult(
-                media = parseMedia(json.optJSONObject("media") ?: JSONObject()),
+                media = media,
                 quota = parseQuota(json.optJSONObject("quota")),
-                limits = parseLimits(json.optJSONObject("limits"))
+                limits = parseLimits(json.optJSONObject("limits")),
+                share = share
             )
         } catch (e: ApiError) {
             throw e
@@ -459,6 +495,38 @@ object AccountApi {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun parseShare(o: JSONObject?): ApiShareCode? {
+        if (o == null) return null
+        val code = o.str("code")
+        if (code.isBlank()) return null
+        return ApiShareCode(
+            code = code,
+            expiresMinutes = o.optInt("expires_minutes", 30),
+            expiresAtMs = o.optLong("expires_at_ms", 0L),
+            media = o.optJSONObject("media")?.let { parseMedia(it) }
+        )
+    }
+
+    private fun fileSizeOf(resolver: ContentResolver, uri: Uri): Long {
+        runCatching {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+                if (afd.length > 0L) return afd.length
+            }
+        }
+        runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !cursor.isNull(idx)) {
+                        val size = cursor.getLong(idx)
+                        if (size > 0L) return size
+                    }
+                }
+            }
+        }
+        return 0L
     }
 
     /** Creates (or re-uses) a 6-digit code so a friend can receive this media. */
@@ -550,18 +618,27 @@ object AccountApi {
         return parseRoom(root.optJSONObject("room") ?: JSONObject())
     }
 
-    fun syncJoin(token: String, code: String): ApiRoom {
+    fun syncJoin(token: String?, code: String, guestKey: String = ""): ApiRoom {
+        val payload = JSONObject().put("code", code)
+        if (guestKey.isNotBlank()) payload.put("guest_key", guestKey)
         val root = request(
             "POST",
             "/api/sync/join",
             token = token,
-            payload = JSONObject().put("code", code)
+            payload = payload
         )
         return parseRoom(root.optJSONObject("room") ?: JSONObject())
     }
 
-    fun syncState(token: String, code: String, since: Int = 0, wait: Boolean = true): ApiRoom {
-        val path = "/api/sync/state?code=" + enc(code) + "&since=" + since + "&wait=" + (if (wait) "1" else "0")
+    fun syncState(
+        token: String?,
+        code: String,
+        since: Int = 0,
+        wait: Boolean = true,
+        guestKey: String = ""
+    ): ApiRoom {
+        var path = "/api/sync/state?code=" + enc(code) + "&since=" + since + "&wait=" + (if (wait) "1" else "0")
+        if (guestKey.isNotBlank()) path += "&guest_key=" + enc(guestKey)
         val root = request("GET", path, token = token, readTimeoutMs = 20_000)
         return parseRoom(root.optJSONObject("room") ?: JSONObject())
     }
@@ -582,13 +659,15 @@ object AccountApi {
         return parseRoom(root.optJSONObject("room") ?: JSONObject())
     }
 
-    fun syncLeave(token: String, code: String, close: Boolean = false) {
+    fun syncLeave(token: String?, code: String, close: Boolean = false, guestKey: String = "") {
         runCatching {
+            val payload = JSONObject().put("code", code)
+            if (guestKey.isNotBlank()) payload.put("guest_key", guestKey)
             request(
                 "POST",
                 if (close) "/api/sync/close" else "/api/sync/leave",
                 token = token,
-                payload = JSONObject().put("code", code),
+                payload = payload,
                 readTimeoutMs = 8_000
             )
         }

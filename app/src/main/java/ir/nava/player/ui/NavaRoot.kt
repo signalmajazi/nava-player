@@ -350,7 +350,10 @@ fun NavaRoot(
                     onOpenSecurity = { navController.navigate("settings/security") },
                     onOpenPrivacy = { navController.navigate("settings/privacy") },
                     onOpenAbout = { navController.navigate("settings/about") },
-                    onOpenAi = { navController.navigate("settings/ai") }
+                    onOpenAi = { navController.navigate("settings/ai") },
+                    onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
+                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } },
+                    onOpenStyles = { navController.navigate("styles") }
                 )
             }
 
@@ -359,15 +362,20 @@ fun NavaRoot(
                     onBack = { navController.popBackStack() },
                     onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
                     onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
+                    onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } }
                 )
             }
 
             composable("account/send") {
                 SendMediaScreen(
                     player = player,
+                    library = library,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
+                    onOpenSync = { code ->
+                        navController.navigate("account/sync/$code") { launchSingleTop = true }
+                    }
                 )
             }
 
