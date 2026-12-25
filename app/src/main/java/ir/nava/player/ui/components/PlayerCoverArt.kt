@@ -1071,7 +1071,7 @@ private fun HaloArt(
             modifier = Modifier
                 .fillMaxSize(0.62f)
                 .graphicsLayer {
-                    val scale = 1f + 0.030f * beat
+                    val scale = 1f + 0.030f * beat.floatValue
                     scaleX = scale
                     scaleY = scale
                 }
