@@ -168,7 +168,7 @@ import kotlin.math.roundToInt
 
 /**
  * The video editor. Every change is previewed live in the player and the
- * final file is rendered on the phone, saved to Movies/Nava and never
+ * final file is rendered on the phone, saved to Movies/Ava and never
  * uploaded anywhere.
  */
 class VideoEditorActivity : ComponentActivity() {
@@ -345,8 +345,8 @@ class VideoEditorActivity : ComponentActivity() {
                     status.value = when {
                         conversionFailed ->
                             "تبدیل به ${config.audioFormat.label} ممکن نشد؛ فایل M4A ذخیره شد."
-                        config.audioOnly -> "صدا در پوشهٔ Music/Nava ذخیره شد"
-                        else -> "ویدیو در پوشهٔ Movies/Nava ذخیره شد"
+                        config.audioOnly -> "صدا در پوشهٔ Music/Ava ذخیره شد"
+                        else -> "ویدیو در پوشهٔ Movies/Ava ذخیره شد"
                     }
                     setResult(RESULT_OK)
                 } else {
@@ -377,7 +377,7 @@ class VideoEditorActivity : ComponentActivity() {
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
                 put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/Nava")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$directory/Ava")
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val collection = if (audio) {
@@ -404,7 +404,7 @@ class VideoEditorActivity : ComponentActivity() {
         return runCatching {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(directory),
-                "Nava"
+                "Ava"
             )
             dir.mkdirs()
             val dest = File(dir, displayName)
@@ -422,7 +422,7 @@ class VideoEditorActivity : ComponentActivity() {
 
     private fun buildFileName(extension: String): String {
         val safe = sourceTitle.replace(Regex("[\\\\/:*?\"<>|]"), "_").trim().take(50)
-        val base = safe.ifBlank { "nava" }
+        val base = safe.ifBlank { "ava" }
         return "$base-edited-${System.currentTimeMillis() / 1000}.$extension"
     }
 
@@ -1834,9 +1834,9 @@ private fun VideoEditorScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = if (audioOnly) {
-                            "خروجی ${audioFormat.label} در پوشهٔ Music/Nava ذخیره می‌شود و فایل اصلی دست‌نخورده می‌ماند."
+                            "خروجی ${audioFormat.label} در پوشهٔ Music/Ava ذخیره می‌شود و فایل اصلی دست‌نخورده می‌ماند."
                         } else {
-                            "خروجی ${outputFormat.label} در پوشهٔ Movies/Nava ذخیره می‌شود و ویدیوی اصلی تغییر نمی‌کند."
+                            "خروجی ${outputFormat.label} در پوشهٔ Movies/Ava ذخیره می‌شود و ویدیوی اصلی تغییر نمی‌کند."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1909,8 +1909,8 @@ private fun VideoEditorScreen(
             title = { Text("آماده شد") },
             text = {
                 Text(
-                    if (doneIsAudio) "فایل صوتی ساخته و در پوشهٔ Music/Nava ذخیره شد."
-                    else "ویدیوی ویرایش‌شده در پوشهٔ Movies/Nava ذخیره شد."
+                    if (doneIsAudio) "فایل صوتی ساخته و در پوشهٔ Music/Ava ذخیره شد."
+                    else "ویدیوی ویرایش‌شده در پوشهٔ Movies/Ava ذخیره شد."
                 )
             },
             confirmButton = {

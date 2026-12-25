@@ -114,7 +114,7 @@ private data class PendingMove(val uri: Uri, val destination: String)
 /**
  * Returns a function that moves a media file to another folder on the phone.
  * The destination is a path relative to the phone storage, for example
- * `Movies` or `Movies/Nava`.
+ * `Movies` or `Movies/Ava`.
  *
  * Android 11 and newer asks the user to confirm through a system dialog
  * first; Android 10 updates the file straight away when the app is allowed
@@ -203,7 +203,7 @@ fun rememberMediaMover(onResult: (Boolean) -> Unit): (Uri, String) -> Unit {
     }
 }
 
-/** Keeps only the relative path parts, e.g. " /Movies//Nava/ " -> "Movies/Nava". */
+/** Keeps only the relative path parts, e.g. " /Movies//Ava/ " -> "Movies/Ava". */
 private fun normalizeDestination(raw: String): String =
     raw.trim().replace('\\', '/').split('/').map { it.trim() }.filter { it.isNotEmpty() }.joinToString("/")
 
@@ -261,7 +261,7 @@ data class MoveDestination(val label: String, val path: String)
 fun defaultMoveDestinations(isVideo: Boolean): List<MoveDestination> = if (isVideo) {
     listOf(
         MoveDestination("پوشهٔ Movies (فیلم‌ها)", "Movies"),
-        MoveDestination("Movies/Nava", "Movies/Nava"),
+        MoveDestination("Movies/Ava", "Movies/Ava"),
         MoveDestination("DCIM (دوربین)", "DCIM"),
         MoveDestination("Download", "Download"),
         MoveDestination("Pictures", "Pictures")
@@ -269,7 +269,7 @@ fun defaultMoveDestinations(isVideo: Boolean): List<MoveDestination> = if (isVid
 } else {
     listOf(
         MoveDestination("پوشهٔ Music (آهنگ‌ها)", "Music"),
-        MoveDestination("Music/Nava", "Music/Nava"),
+        MoveDestination("Music/Ava", "Music/Ava"),
         MoveDestination("Download", "Download"),
         MoveDestination("Movies", "Movies"),
         MoveDestination("Ringtones", "Ringtones")
@@ -362,7 +362,7 @@ fun MoveDestinationList(
     ) { Text("انتقال به این پوشه") }
     Spacer(Modifier.height(4.dp))
     Text(
-        text = "پوشه می‌تواند داخل Movies، Music، Download، DCIM یا Pictures باشد؛ مثلاً Movies/Nava. در حافظهٔ خود گوشی ساخته می‌شود.",
+        text = "پوشه می‌تواند داخل Movies، Music، Download، DCIM یا Pictures باشد؛ مثلاً Movies/Ava. در حافظهٔ خود گوشی ساخته می‌شود.",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant
     )

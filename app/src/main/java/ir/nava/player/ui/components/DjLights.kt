@@ -1,16 +1,14 @@
 package ir.nava.player.ui.components
 
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.FloatState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -20,6 +18,43 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import ir.nava.player.playback.AudioLevel
 import kotlin.math.sin
+
+/**
+ * Smoothed loudness for the animated skins. The value is updated from a
+ * frame loop and read only in the draw phase, so a 60 fps animation or a
+ * 30 Hz loudness feed never recomposes the player screen.
+ */
+@Composable
+internal fun rememberSmoothedEnergy(playing: Boolean): FloatState {
+    val energy = remember { mutableFloatStateOf(0f) }
+    val target = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        AudioLevel.level.collect { target.floatValue = it }
+    }
+    LaunchedEffect(playing) {
+        if (!playing) {
+            while (energy.floatValue > 0.001f) {
+                energy.floatValue *= 0.82f
+                withFrameNanos { }
+            }
+            energy.floatValue = 0f
+            return@LaunchedEffect
+        }
+        while (true) {
+            withFrameNanos { }
+            val goal = target.floatValue
+            val current = energy.floatValue
+            energy.floatValue = current + (goal - current) * 0.35f
+        }
+    }
+    return energy
+}
+
+private val rgbSpotColors = listOf(
+    Color(0xFFFF2D55),
+    Color(0xFF25E86B),
+    Color(0xFF2D7BFF)
+)
 
 /**
  * The club lights of the DJ skin, drawn behind the player controls: moving
@@ -36,12 +71,7 @@ fun DjLightsLayer(
     modifier: Modifier = Modifier,
     intensity: Float = 1f
 ) {
-    val level by AudioLevel.level.collectAsState()
-    val energy by animateFloatAsState(
-        targetValue = if (playing) level else 0f,
-        animationSpec = tween(90),
-        label = "djLightsEnergy"
-    )
+    val energy = rememberSmoothedEnergy(playing)
     val motion = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(playing) {
@@ -65,16 +95,18 @@ fun DjLightsLayer(
         // When the song is playing but the measured level is still near zero
         // (silence, or the style gallery preview) use a gentle wave so the
         // lights stay alive without pretending the music is loud.
+        val rawEnergy = energy.floatValue
         val idle = 0.24f + 0.12f * sin(Math.toRadians(t * 2.0)).toFloat()
         val e = when {
-            energy > 0.03f -> energy
+            rawEnergy > 0.03f -> rawEnergy
             playing -> idle
             else -> 0f
         } * intensity.coerceIn(0f, 1f)
         if (e <= 0f) return@Canvas
 
         // Side lamps: two soft glowing blobs drifting up and down.
-        listOf(-1f, 1f).forEach { side ->
+        for (s in 0 until 2) {
+            val side = if (s == 0) -1f else 1f
             val drift = sin(Math.toRadians((t * 1.6 + side * 90f).toDouble())).toFloat()
             val lampCenter = Offset(w * (0.5f + side * 0.56f), h * (0.36f + 0.24f * drift))
             val lampRadius = w * 0.62f
@@ -180,12 +212,7 @@ fun RgbLightsLayer(
     modifier: Modifier = Modifier,
     intensity: Float = 1f
 ) {
-    val level by AudioLevel.level.collectAsState()
-    val energy by animateFloatAsState(
-        targetValue = if (playing) level else 0f,
-        animationSpec = tween(90),
-        label = "rgbLightsEnergy"
-    )
+    val energy = rememberSmoothedEnergy(playing)
     val motion = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(playing) {
@@ -206,9 +233,10 @@ fun RgbLightsLayer(
         val t = motion.floatValue
         val w = size.width
         val h = size.height
+        val rawEnergy = energy.floatValue
         val idle = 0.24f + 0.12f * sin(Math.toRadians(t * 2.0)).toFloat()
         val e = when {
-            energy > 0.03f -> energy
+            rawEnergy > 0.03f -> rawEnergy
             playing -> idle
             else -> 0f
         } * intensity.coerceIn(0f, 1f)
@@ -218,7 +246,8 @@ fun RgbLightsLayer(
             Color.hsv(((base + offset) % 360f + 360f) % 360f, 0.88f, 1f)
 
         // Side lamps: two coloured blobs drifting up and down.
-        listOf(-1f, 1f).forEach { side ->
+        for (s in 0 until 2) {
+            val side = if (s == 0) -1f else 1f
             val drift = sin(Math.toRadians((t * 1.6 + side * 90f).toDouble())).toFloat()
             val lampCenter = Offset(w * (0.5f + side * 0.56f), h * (0.36f + 0.24f * drift))
             val lampRadius = w * 0.62f
@@ -270,11 +299,7 @@ fun RgbLightsLayer(
 
         // Row of spotlights along the top edge in red, green and blue.
         val spotCount = 7
-        val spotBase = listOf(
-            Color(0xFFFF2D55),
-            Color(0xFF25E86B),
-            Color(0xFF2D7BFF)
-        )
+        val spotBase = rgbSpotColors
         for (i in 0 until spotCount) {
             val x = w * (i + 0.5f) / spotCount
             val blink = 0.5f + 0.5f * sin(Math.toRadians((t * 3.2 + i * 57f).toDouble())).toFloat()

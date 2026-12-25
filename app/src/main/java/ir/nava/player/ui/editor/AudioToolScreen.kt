@@ -629,7 +629,7 @@ fun AudioToolScreen(
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "فایل به بخش‌های مساوی تقسیم می‌شود و هر بخش یک فایل جدا در Music/Nava ذخیره می‌شود.",
+                                text = "فایل به بخش‌های مساوی تقسیم می‌شود و هر بخش یک فایل جدا در Music/Ava ذخیره می‌شود.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -757,7 +757,7 @@ fun AudioToolScreen(
                         )
                     } else {
                         Text(
-                            text = "ضبط با کیفیت WAV و بدون افت صدا در Music/Nava ذخیره می‌شود.",
+                            text = "ضبط با کیفیت WAV و بدون افت صدا در Music/Ava ذخیره می‌شود.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -798,7 +798,7 @@ fun AudioToolScreen(
                         Button(
                             onClick = {
                                 val picked = source ?: return@Button
-                                val baseName = picked.name.substringBeforeLast('.').ifBlank { "nava" } + "-edited"
+                                val baseName = picked.name.substringBeforeLast('.').ifBlank { "ava" } + "-edited"
                                 val extraLayers = layers.map { layer ->
                                     MixSource(
                                         uri = layer.uri,

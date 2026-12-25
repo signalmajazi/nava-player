@@ -36,7 +36,7 @@ import java.io.File
 /**
  * Hosts one audio tool from the editor hub. The tool screen picks its own
  * audio file, builds an [AudioJob] and this activity runs it off the main
- * thread, then publishes the result into Music/Nava.
+ * thread, then publishes the result into Music/Ava.
  */
 class EditorActivity : ComponentActivity() {
 
@@ -142,9 +142,9 @@ class EditorActivity : ComponentActivity() {
                 }
                 if (saved.isNotEmpty()) {
                     statusMessage.value = if (files.size > 1) {
-                        "${saved.size} بخش ساخته و ذخیره شد: Music/Nava"
+                        "${saved.size} بخش ساخته و ذخیره شد: Music/Ava"
                     } else {
-                        "فایل ${job.format.label} ذخیره شد: Music/Nava"
+                        "فایل ${job.format.label} ذخیره شد: Music/Ava"
                     }
                     exportDone.value = true
                     setResult(RESULT_OK)
@@ -162,7 +162,7 @@ class EditorActivity : ComponentActivity() {
         }
     }
 
-    /** Saves a finished microphone recording (a WAV in the cache) to Music/Nava. */
+    /** Saves a finished microphone recording (a WAV in the cache) to Music/Ava. */
     private fun saveRecording(file: File) {
         if (exporting.value) return
         exporting.value = true
@@ -171,7 +171,7 @@ class EditorActivity : ComponentActivity() {
         lifecycleScope.launch {
             val uri = withContext(Dispatchers.IO) { publish(file, OutputFormat.WAV) }
             if (uri != null) {
-                statusMessage.value = "ضبط ذخیره شد: Music/Nava"
+                statusMessage.value = "ضبط ذخیره شد: Music/Ava"
                 exportDone.value = true
                 setResult(RESULT_OK)
             } else {
@@ -188,7 +188,7 @@ class EditorActivity : ComponentActivity() {
             val values = ContentValues().apply {
                 put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
                 put(MediaStore.Audio.Media.MIME_TYPE, format.mimeType)
-                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Nava")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Ava")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
             }
             val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
@@ -211,7 +211,7 @@ class EditorActivity : ComponentActivity() {
         return runCatching {
             val dir = File(
                 Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                "Nava"
+                "Ava"
             )
             dir.mkdirs()
             val dest = File(dir, displayName)

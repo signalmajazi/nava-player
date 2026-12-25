@@ -18,8 +18,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
@@ -45,7 +43,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import ir.nava.player.R
-import ir.nava.player.playback.AudioLevel
 import ir.nava.player.ui.theme.PlayerStyle
 import kotlin.math.cos
 import kotlin.math.sin
@@ -339,7 +336,7 @@ private fun GlowArt(
 @Composable
 private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier, playing: Boolean) {
     val spin = rememberSpin(playing, 40f)
-    val arm by animateFloatAsState(
+    val arm = animateFloatAsState(
         targetValue = if (playing) 1f else 0f,
         animationSpec = tween(700, easing = FastOutSlowInEasing),
         label = "tonearm"
@@ -470,8 +467,8 @@ private fun VinylArt(artworkUri: String?, accent: Color, modifier: Modifier, pla
             val rest = Offset(center.x + radius * 0.78f, center.y - radius * 0.80f)
             val engaged = Offset(center.x + radius * 0.40f, center.y - radius * 0.26f)
             val needle = Offset(
-                rest.x + (engaged.x - rest.x) * arm,
-                rest.y + (engaged.y - rest.y) * arm
+                rest.x + (engaged.x - rest.x) * arm.value,
+                rest.y + (engaged.y - rest.y) * arm.value
             )
 
             // Base plate.
@@ -870,12 +867,7 @@ private fun DjArt(
     corner: Dp,
     playing: Boolean
 ) {
-    val level by AudioLevel.level.collectAsState()
-    val beat by animateFloatAsState(
-        targetValue = if (playing) level else 0f,
-        animationSpec = tween(90),
-        label = "djBeat"
-    )
+    val beat = rememberSmoothedEnergy(playing)
     val spin = rememberSpin(playing, 28f)
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -887,7 +879,8 @@ private fun DjArt(
             } else {
                 0f
             }
-            val energy = if (beat > 0.03f) beat else idle
+            val smoothed = beat.floatValue
+            val energy = if (smoothed > 0.03f) smoothed else idle
 
             // Halo behind the cover.
             drawCircle(
@@ -938,7 +931,7 @@ private fun DjArt(
             modifier = Modifier
                 .fillMaxSize(0.62f)
                 .graphicsLayer {
-                    val scale = 1f + 0.035f * beat
+                    val scale = 1f + 0.035f * beat.floatValue
                     scaleX = scale
                     scaleY = scale
                 }
@@ -974,12 +967,7 @@ private fun HaloArt(
     playing: Boolean,
     rgb: Boolean
 ) {
-    val level by AudioLevel.level.collectAsState()
-    val beat by animateFloatAsState(
-        targetValue = if (playing) level else 0f,
-        animationSpec = tween(90),
-        label = "haloBeat"
-    )
+    val beat = rememberSmoothedEnergy(playing)
     val spin = rememberSpin(playing, if (rgb) 34f else 14f)
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
@@ -991,7 +979,8 @@ private fun HaloArt(
             } else {
                 0f
             }
-            val energy = if (beat > 0.03f) beat else idle
+            val smoothed = beat.floatValue
+            val energy = if (smoothed > 0.03f) smoothed else idle
 
             if (rgb) {
                 // Three soft colour lamps drifting around the cover.

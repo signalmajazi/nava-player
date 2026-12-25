@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -56,6 +57,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -168,7 +170,7 @@ fun NowPlayingBars(
         verticalAlignment = Alignment.Bottom
     ) {
         repeat(3) { index ->
-            val fraction by transition.animateFloat(
+            val fraction = transition.animateFloat(
                 initialValue = 0.28f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -183,7 +185,13 @@ fun NowPlayingBars(
             Box(
                 modifier = Modifier
                     .width(2.5.dp)
-                    .height((13f * fraction).dp)
+                    .height(13.dp)
+                    // Scale in the draw phase: the bouncing bars never
+                    // recompose the list row they sit in.
+                    .graphicsLayer {
+                        scaleY = fraction.value
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
                     .clip(RoundedCornerShape(50))
                     .background(tint)
             )
@@ -506,7 +514,7 @@ fun VideoCard(
 @Composable
 fun MiniPlayer(
     state: PlayerUiState,
-    positionMs: Long,
+    positionMs: () -> Long,
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
@@ -515,9 +523,7 @@ fun MiniPlayer(
     modifier: Modifier = Modifier
 ) {
     if (!state.hasMedia) return
-    val progress = if (state.durationMs > 0) {
-        (positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-    } else 0f
+    val durationMs = state.durationMs
 
     // Swipe gestures on the bar:
     // down hides it, up opens the full player, left/right go to the next /
@@ -572,7 +578,13 @@ fun MiniPlayer(
     ) {
         Column {
             LinearProgressIndicator(
-                progress = { progress },
+                // The lambda reads the position State in the draw phase, so the
+                // mini-player does not recompose on every position tick.
+                progress = {
+                    if (durationMs > 0) {
+                        (positionMs().toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                    } else 0f
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(2.dp),
@@ -693,11 +705,24 @@ fun MiniPlayerRestore(
 }
 
 @Composable
-fun rememberPlaybackPosition(vm: PlayerViewModel, isPlaying: Boolean, mediaId: String?): Long {
-    var position by remember(mediaId) { mutableLongStateOf(0L) }
+fun rememberPlaybackPosition(vm: PlayerViewModel, isPlaying: Boolean, mediaId: String?): Long =
+    rememberPlaybackPositionState(vm, isPlaying, mediaId).value
+
+/**
+ * Same ticking position, but returned as a State object. Callers that do not
+ * read [State.value] in their own composition (e.g. they pass a lambda down to
+ * the seek bar or mini-player) avoid recomposing on every 400 ms tick.
+ */
+@Composable
+fun rememberPlaybackPositionState(
+    vm: PlayerViewModel,
+    isPlaying: Boolean,
+    mediaId: String?
+): State<Long> {
+    val position = remember(mediaId) { mutableLongStateOf(0L) }
     LaunchedEffect(isPlaying, mediaId) {
         while (true) {
-            position = vm.currentPosition()
+            position.longValue = vm.currentPosition()
             delay(if (isPlaying) 400 else 1_000)
         }
     }

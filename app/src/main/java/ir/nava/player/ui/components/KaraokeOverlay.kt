@@ -31,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +62,7 @@ import kotlinx.coroutines.withContext
 fun KaraokeOverlay(
     track: AudioTrack?,
     library: LibraryViewModel,
-    positionMs: Long,
+    positionMs: () -> Long,
     isPlaying: Boolean,
     onTogglePlay: () -> Unit,
     onClose: () -> Unit
@@ -79,7 +80,9 @@ fun KaraokeOverlay(
     val shown = custom ?: embedded
     val lines = remember(shown) { shown?.let { parseLyrics(it) }.orEmpty() }
     val synced = lines.any { it.timeMs != null }
-    val activeIndex = if (synced) activeLyricIndex(lines, positionMs) else -1
+    val activeIndex by remember(lines, synced, positionMs) {
+        derivedStateOf { if (synced) activeLyricIndex(lines, positionMs()) else -1 }
+    }
     val listState = rememberLazyListState()
 
     LaunchedEffect(activeIndex) {

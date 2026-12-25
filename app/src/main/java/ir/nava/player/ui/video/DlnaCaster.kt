@@ -134,7 +134,7 @@ internal object DlnaCaster {
     /** Starts playback of [mediaUrl] on [device]. */
     suspend fun play(device: DlnaDevice, mediaUrl: String, title: String): Boolean =
         withContext(Dispatchers.IO) {
-            val safeTitle = xmlEscape(title.ifBlank { "Nava" })
+            val safeTitle = xmlEscape(title.ifBlank { "Ava" })
             val safeUrl = xmlEscape(mediaUrl)
             val didl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
                 "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" " +

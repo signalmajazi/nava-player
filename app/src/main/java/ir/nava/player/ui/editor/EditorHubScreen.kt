@@ -221,7 +221,7 @@ fun EditorHubScreen(
                     text = if (section == 0) {
                         "ویرایش آهنگ و ویدیو، جدا از هم و همه روی خود گوشی"
                     } else {
-                        "آهنگ‌های پلیر، ابزارهای ویرایش و خروجی در Music/Nava"
+                        "آهنگ‌های پلیر، ابزارهای ویرایش و خروجی در Music/Ava"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

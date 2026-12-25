@@ -45,7 +45,7 @@ object LinkProbe {
                     requestMethod = "GET"
                     setRequestProperty("Range", "bytes=0-0")
                     setRequestProperty("Accept", "*/*")
-                    setRequestProperty("User-Agent", "NavaPlayer")
+                    setRequestProperty("User-Agent", "AvaPlayer")
                 }
                 val code = connection.responseCode
                 if (code in 300..399) {

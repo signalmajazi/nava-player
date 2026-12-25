@@ -129,7 +129,7 @@ import ir.nava.player.ui.components.PlayerOptionsSheet
 import ir.nava.player.ui.components.RgbLightsLayer
 import ir.nava.player.ui.components.SheetOptionRow
 import ir.nava.player.ui.components.SheetTitle
-import ir.nava.player.ui.components.rememberPlaybackPosition
+import ir.nava.player.ui.components.rememberPlaybackPositionState
 import ir.nava.player.ui.theme.LocalNavaGradient
 import ir.nava.player.ui.theme.LocalOnNavaGradient
 import ir.nava.player.ui.theme.PlayerSkin
@@ -148,7 +148,11 @@ fun PlayerScreen(
     onOpenStyles: () -> Unit
 ) {
     val state by player.state.collectAsState()
-    val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
+    // Keep the ticking position in a State object and hand it to the children
+    // through a lambda, so the 400 ms position tick never recomposes the whole
+    // player screen (cover art, skins, lyrics and controls stay untouched).
+    val positionState = rememberPlaybackPositionState(player, state.isPlaying, state.mediaId)
+    val position = remember(positionState) { { positionState.value } }
     val sleepRemaining by player.sleepRemaining.collectAsState()
     val resumePrompt by player.resumePrompt.collectAsState()
     val favorites by library.favorites.collectAsState()
@@ -583,40 +587,45 @@ fun PlayerScreen(
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(20.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    ControlLight(
-                        label = "سرعت",
-                        active = state.speed != 1f || state.pitch != 1f,
-                        skin = skin,
-                        rgb = style == PlayerStyle.RGB,
-                        accent = MaterialTheme.colorScheme.primary
-                    )
-                    ControlLight(
-                        label = "خواب",
-                        active = sleepRemaining > 0,
-                        skin = skin,
-                        rgb = style == PlayerStyle.RGB,
-                        accent = MaterialTheme.colorScheme.primary
-                    )
-                    ControlLight(
-                        label = "اکولایزر",
-                        active = eqActive,
-                        skin = skin,
-                        rgb = style == PlayerStyle.RGB,
-                        accent = MaterialTheme.colorScheme.primary
-                    )
-                    ControlLight(
-                        label = "صف",
-                        active = queue.isNotEmpty(),
-                        skin = skin,
-                        rgb = style == PlayerStyle.RGB,
-                        accent = MaterialTheme.colorScheme.primary
-                    )
+                // The four status lights (with their labels) are only shown
+                // while the panel is closed. Once the controls are open, their
+                // own buttons already carry the speed / sleep / equalizer /
+                // queue names, so repeating them underneath is not needed.
+                if (!controlsExpanded) {
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(20.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        ControlLight(
+                            label = "سرعت",
+                            active = state.speed != 1f || state.pitch != 1f,
+                            skin = skin,
+                            rgb = style == PlayerStyle.RGB,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                        ControlLight(
+                            label = "خواب",
+                            active = sleepRemaining > 0,
+                            skin = skin,
+                            rgb = style == PlayerStyle.RGB,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                        ControlLight(
+                            label = "اکولایزر",
+                            active = eqActive,
+                            skin = skin,
+                            rgb = style == PlayerStyle.RGB,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                        ControlLight(
+                            label = "صف",
+                            active = queue.isNotEmpty(),
+                            skin = skin,
+                            rgb = style == PlayerStyle.RGB,
+                            accent = MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -830,7 +839,7 @@ fun PlayerScreen(
                     subtitle = if (queue.isEmpty()) "صف خالی است" else "${queue.size} آهنگ"
                 )
                 LazyColumn(modifier = Modifier.height(420.dp)) {
-                    itemsIndexed(queue) { index, item ->
+                    itemsIndexed(queue, key = { index, item -> item.mediaId ?: "queue_$index" }) { index, item ->
                         val metadata = item.mediaMetadata
                         val isCurrentItem = state.mediaId != null && item.mediaId == state.mediaId
                         Row(
@@ -999,7 +1008,7 @@ private fun Context.findActivity(): Activity? {
  */
 @Composable
 private fun PlayerSeekBar(
-    positionMs: Long,
+    positionMs: () -> Long,
     durationMs: Long,
     skin: PlayerSkin,
     onSeek: (Long) -> Unit
@@ -1007,7 +1016,7 @@ private fun PlayerSeekBar(
     val duration = durationMs.coerceAtLeast(1L)
     var dragging by remember { mutableStateOf(false) }
     var dragMs by remember { mutableLongStateOf(0L) }
-    val shown = if (dragging) dragMs else positionMs
+    val shown = if (dragging) dragMs else positionMs()
     val fraction = (shown.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     val thumbSize = 16.dp
 

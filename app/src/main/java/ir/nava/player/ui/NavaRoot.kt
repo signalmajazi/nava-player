@@ -70,7 +70,7 @@ import androidx.navigation.compose.rememberNavController
 import ir.nava.player.playback.PlayerViewModel
 import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.NavaTopBar
-import ir.nava.player.ui.components.rememberPlaybackPosition
+import ir.nava.player.ui.components.rememberPlaybackPositionState
 import ir.nava.player.ui.screens.BrowserScreen
 import ir.nava.player.ui.screens.HomeScreen
 import ir.nava.player.ui.screens.PlayerScreen
@@ -113,7 +113,10 @@ fun NavaRoot(
     val route = backStackEntry?.destination?.route ?: "home"
     val state by player.state.collectAsState()
     val miniHidden by player.miniHidden.collectAsState()
-    val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
+    // Held as a State and passed as a lambda so the root never recomposes on
+    // each position tick; only the mini-player's progress draw is invalidated.
+    val positionState = rememberPlaybackPositionState(player, state.isPlaying, state.mediaId)
+    val position = remember(positionState) { { positionState.value } }
 
     var hasPermission by remember { mutableStateOf(hasAnyMediaPermission(context)) }
 

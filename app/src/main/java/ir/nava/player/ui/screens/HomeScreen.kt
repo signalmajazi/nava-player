@@ -268,7 +268,7 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    itemsIndexed(history) { index, track ->
+                    itemsIndexed(history, key = { _, t -> "hist_${t.id}" }) { index, track ->
                         val isSelected = track.id in selectedHistory
                         Column(
                             modifier = Modifier
@@ -418,7 +418,7 @@ fun HomeScreen(
                     modifier = Modifier.padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 2.dp)
                 )
             }
-            itemsIndexed(favTracks) { index, track ->
+            itemsIndexed(favTracks, key = { _, t -> "fav_${t.id}" }) { index, track ->
                 TrackRow(
                     track = track,
                     isFavorite = true,

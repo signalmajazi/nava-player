@@ -120,7 +120,7 @@ object OnlineSubtitles {
             requestMethod = "GET"
             connectTimeout = 15_000
             readTimeout = 20_000
-            setRequestProperty("User-Agent", "NavaPlayer")
+            setRequestProperty("User-Agent", "AvaPlayer")
             headers.forEach { (name, value) -> setRequestProperty(name, value) }
         }
         return try {
@@ -139,7 +139,7 @@ object OnlineSubtitles {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "NavaPlayer")
+            setRequestProperty("User-Agent", "AvaPlayer")
         }
         return try {
             if (connection.responseCode !in 200..299) {

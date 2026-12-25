@@ -46,6 +46,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -94,7 +95,7 @@ private val lyricScrollSpeeds = listOf(0.5f, 1f, 1.5f, 2f, 3f)
 fun PlayerLyricsSection(
     track: AudioTrack?,
     library: LibraryViewModel,
-    positionMs: Long,
+    positionMs: () -> Long,
     onColor: Color,
     mutedColor: Color,
     panelColor: Color,
@@ -133,7 +134,13 @@ fun PlayerLyricsSection(
     val shown = custom ?: embedded
     val lines = remember(shown) { shown?.let { parseLyrics(it) }.orEmpty() }
     val synced = lines.any { it.timeMs != null }
-    val activeIndex = if (synced) activeLyricIndex(lines, positionMs) else -1
+    // Read the ticking position only while the lyrics are open, and only
+    // notify when the active line actually changes (not every 400 ms).
+    val activeIndex by remember(lines, synced, expanded, positionMs) {
+        derivedStateOf {
+            if (expanded && synced) activeLyricIndex(lines, positionMs()) else -1
+        }
+    }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "lyricsChevron")
 
     // Touching the lyrics by hand takes over; the follow button gives it back.

@@ -24,7 +24,7 @@ object StreamPlaylist {
                 connectTimeout = 8_000
                 readTimeout = 8_000
                 instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "NavaPlayer")
+                setRequestProperty("User-Agent", "AvaPlayer")
             }
             try {
                 connection.inputStream.bufferedReader().use { it.readText() }
