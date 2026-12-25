@@ -208,12 +208,12 @@ fun SyncScreen(
 
     fun createRoom(mediaId: Int) {
         if (busy) return
-        busy = true
+        localBusy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { AccountApi.syncCreate(store.token, mediaId) }
             }
-            busy = false
+            localBusy = false
             result.fold(
                 onSuccess = { enterRoom(it) },
                 onFailure = { error ->
@@ -231,12 +231,12 @@ fun SyncScreen(
     /** Makes a 6-digit share code for a media the user already uploaded. */
     fun sendExisting(mediaId: Int) {
         if (busy) return
-        busy = true
+        localBusy = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { AccountApi.mediaSend(store.token, mediaId) }
             }
-            busy = false
+            localBusy = false
             result.fold(
                 onSuccess = {
                     sharedCode = it
@@ -244,6 +244,50 @@ fun SyncScreen(
                 },
                 onFailure = { showNotice(it.message ?: "ساختن کد ارسال ناموفق بود.", true) }
             )
+        }
+    }
+
+    suspend fun uploadRoomPick(item: RoomPick, index: Int, totalFiles: Int): Result<AccountApi.ApiUploadResult> {
+        val uri = item.uri ?: return Result.failure(
+            AccountApi.ApiError("فایل انتخاب‌شده در دسترس نیست.", code = "file_unreadable")
+        )
+        UploadCenter.setProgress(
+            UploadProgressInfo(
+                title = item.title,
+                index = index,
+                total = totalFiles,
+                sentBytes = 0L,
+                totalBytes = 0L
+            )
+        )
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                var speedBps = 0L
+                var lastSent = 0L
+                var lastAt = System.currentTimeMillis()
+                AccountApi.mediaUpload(
+                    token = store.token,
+                    resolver = context.contentResolver,
+                    uri = uri,
+                    kind = item.kind,
+                    title = item.title.take(150),
+                    artist = item.artist.take(110),
+                    durationMs = item.durationMs,
+                    onProgress = { sent, totalBytes ->
+                        val now = System.currentTimeMillis()
+                        val dt = now - lastAt
+                        if (dt >= 300L && sent >= lastSent) {
+                            val inst = ((sent - lastSent) * 1000L) / dt
+                            speedBps = if (speedBps <= 0L) inst else (speedBps * 3 + inst) / 4
+                            lastSent = sent
+                            lastAt = now
+                        }
+                        UploadCenter.patchBytes(sent, totalBytes, speedBps)
+                    },
+                    isCancelled = { UploadCenter.cancel.get() },
+                    onWaiting = { msg -> UploadCenter.patchWaiting(msg) }
+                )
+            }
         }
     }
 
@@ -264,14 +308,11 @@ fun SyncScreen(
             showNotice("اول وارد حساب شو.", true)
             return
         }
-        busy = true
-        uploadCancel.set(false)
         showNotice(null)
+        UploadCenter.cancel.set(false)
         val pick = RoomPick(key = "local:$uri", uri = uri, kind = kind, title = title, artist = artist, durationMs = durationMs)
-        scope.launch {
+        UploadCenter.start {
             val result = uploadRoomPick(pick, 1, 1)
-            busy = false
-            uploadInfo = null
             result.fold(
                 onSuccess = { up ->
                     val follow = withContext(Dispatchers.IO) {
@@ -315,57 +356,6 @@ fun SyncScreen(
     }
 
     /** Uploads one local file with live speed and network-wait state; never gives up on a drop. */
-    suspend fun uploadRoomPick(item: RoomPick, index: Int, totalFiles: Int): Result<AccountApi.ApiUploadResult> {
-        val uri = item.uri ?: return Result.failure(
-            AccountApi.ApiError("فایل انتخاب‌شده در دسترس نیست.", code = "file_unreadable")
-        )
-        uploadInfo = UploadProgressInfo(
-            title = item.title,
-            index = index,
-            total = totalFiles,
-            sentBytes = 0L,
-            totalBytes = 0L
-        )
-        return withContext(Dispatchers.IO) {
-            runCatching {
-                var speedBps = 0L
-                var lastSent = 0L
-                var lastAt = System.currentTimeMillis()
-                AccountApi.mediaUpload(
-                    token = store.token,
-                    resolver = context.contentResolver,
-                    uri = uri,
-                    kind = item.kind,
-                    title = item.title.take(150),
-                    artist = item.artist.take(110),
-                    durationMs = item.durationMs,
-                    onProgress = { sent, totalBytes ->
-                        val now = System.currentTimeMillis()
-                        val dt = now - lastAt
-                        if (dt >= 300L && sent >= lastSent) {
-                            val inst = ((sent - lastSent) * 1000L) / dt
-                            speedBps = if (speedBps <= 0L) inst else (speedBps * 3 + inst) / 4
-                            lastSent = sent
-                            lastAt = now
-                        }
-                        val sp = speedBps
-                        handler.post {
-                            uploadInfo = uploadInfo?.copy(
-                                sentBytes = sent,
-                                totalBytes = totalBytes,
-                                bytesPerSec = sp
-                            )
-                        }
-                    },
-                    isCancelled = { uploadCancel.get() },
-                    onWaiting = { msg ->
-                        handler.post { uploadInfo = uploadInfo?.copy(waitingMessage = msg) }
-                    }
-                )
-            }
-        }
-    }
-
     /**
      * Multi-song room: uploads every picked song (or reuses already uploaded ones)
      * and opens one room whose playlist holds all of them.
@@ -376,15 +366,14 @@ fun SyncScreen(
             showNotice("اول وارد حساب شو.", true)
             return
         }
-        busy = true
-        uploadCancel.set(false)
         showNotice(null)
-        scope.launch {
+        UploadCenter.cancel.set(false)
+        UploadCenter.start {
             val uploaded = ArrayList<Int>()
             val failures = ArrayList<String>()
             var stopped = false
             for ((idx, item) in items.withIndex()) {
-                if (uploadCancel.get()) {
+                if (UploadCenter.cancel.get()) {
                     stopped = true
                     break
                 }
@@ -412,15 +401,13 @@ fun SyncScreen(
                 }
                 uploaded.add(up.media.id)
             }
-            busy = false
-            uploadInfo = null
             if (uploaded.isEmpty()) {
                 showNotice(
                     if (stopped) "آپلود لغو شد."
                     else failures.joinToString("\n").ifBlank { "آپلود ناموفق بود." },
                     true
                 )
-                return@launch
+                return@start
             }
             val created = withContext(Dispatchers.IO) {
                 runCatching { AccountApi.syncCreate(store.token, uploaded.first(), uploaded.drop(1)) }
@@ -487,26 +474,22 @@ fun SyncScreen(
     fun addLocalToQueue(item: RoomPick) {
         val r = room ?: return
         if (!r.isHost || busy) return
-        busy = true
-        uploadCancel.set(false)
-        scope.launch {
+        UploadCenter.cancel.set(false)
+        UploadCenter.start {
             val res = uploadRoomPick(item, 1, 1)
-            uploadInfo = null
             val up = res.getOrNull()
             if (up == null) {
-                busy = false
                 val err = res.exceptionOrNull()
                 showNotice(
                     if ((err as? AccountApi.ApiError)?.code == "cancelled") "آپلود لغو شد."
                     else (err?.message ?: "آپلود ناموفق بود."),
                     true
                 )
-                return@launch
+                return@start
             }
             val added = withContext(Dispatchers.IO) {
                 runCatching { AccountApi.syncQueue(store.token, r.code, "add", mediaId = up.media.id) }
             }
-            busy = false
             added.fold(
                 onSuccess = {
                     setRoom(it)
@@ -540,14 +523,14 @@ fun SyncScreen(
             return
         }
         if (busy) return
-        busy = true
+        localBusy = true
         val token = store.token.ifBlank { null }
         val key = if (token == null) guestKey else ""
         scope.launch {
             val result = withContext(Dispatchers.IO) {
                 runCatching { AccountApi.syncJoin(token, code, guestKey = key) }
             }
-            busy = false
+            localBusy = false
             result.fold(
                 onSuccess = { r ->
                     codeInput = ""
@@ -889,7 +872,7 @@ fun SyncScreen(
                         uploadInfo?.let { info ->
                             UploadProgressCard(
                                 info = info,
-                                onCancel = { uploadCancel.set(true) }
+                                onCancel = { UploadCenter.cancel.set(true) }
                             )
                             Spacer(Modifier.height(10.dp))
                         }
@@ -1341,7 +1324,7 @@ fun SyncScreen(
                     uploadInfo?.let { info ->
                         UploadProgressCard(
                             info = info,
-                            onCancel = { uploadCancel.set(true) }
+                            onCancel = { UploadCenter.cancel.set(true) }
                         )
                         Spacer(Modifier.height(10.dp))
                     }
