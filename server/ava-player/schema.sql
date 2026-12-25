@@ -246,11 +246,12 @@ CREATE TABLE IF NOT EXISTS sync_rooms (
 
 CREATE TABLE IF NOT EXISTS sync_members (
   room_id INT UNSIGNED NOT NULL,
-  user_id INT UNSIGNED NOT NULL,
+  user_id INT UNSIGNED NOT NULL DEFAULT 0,
+  guest_key VARCHAR(48) NOT NULL DEFAULT '',
   name VARCHAR(80) NOT NULL DEFAULT '',
   joined_at DATETIME NOT NULL,
   last_seen_at DATETIME NOT NULL,
-  PRIMARY KEY (room_id, user_id)
+  PRIMARY KEY (room_id, user_id, guest_key)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS sync_state (

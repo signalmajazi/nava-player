@@ -691,6 +691,46 @@ function media_allowed_ext(string $ext, string $kind): string {
     return $kind === 'video' ? 'mp4' : 'mp3';
 }
 
+/** Only songs and films may be uploaded: reject pictures and other files. */
+function media_upload_kind(string $rawExt, string $rawMime, string $kind): array {
+    $audio = ['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus', 'oga', 'wma', 'amr'];
+    $video = ['mp4', 'm4v', 'mkv', 'webm', 'mov', 'avi', 'ts', '3gp', 'flv', 'wmv', 'mpg', 'mpeg'];
+    $ext = strtolower($rawExt);
+    $mime = strtolower(trim($rawMime));
+    if (str_starts_with($mime, 'image/')) {
+        fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس قبول نیست.', 415);
+    }
+    if ($kind === 'video') {
+        if (in_array($ext, $video, true) || str_starts_with($mime, 'video/')) {
+            return ['video', media_allowed_ext($ext, 'video')];
+        }
+        fail('invalid_type', 'فایل انتخاب‌شده فیلم نیست.', 415);
+    }
+    if (in_array($ext, $audio, true) || str_starts_with($mime, 'audio/')) {
+        return ['audio', media_allowed_ext($ext, 'audio')];
+    }
+    fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس و فایل دیگر قبول نیست.', 415);
+}
+
+/** Creates (or refreshes) the automatic 6-digit code that sends a media item to a friend. */
+function create_media_share(int $mediaId, int $senderId): array {
+    $minutes = max(1, min(1440, (int)setting('share_code_minutes', '30')));
+    $pdo = db();
+    // Keep one open code per media item: expire older unused codes.
+    $pdo->prepare('UPDATE media_shares SET expires_at = NOW() WHERE media_id = ? AND used_at IS NULL AND expires_at > NOW()')
+        ->execute([$mediaId]);
+    $code = unique_code6('media_shares');
+    $pdo->prepare(
+        'INSERT INTO media_shares (media_id, sender_id, code, expires_at, created_at)
+         VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ' . $minutes . ' MINUTE), NOW())'
+    )->execute([$mediaId, $senderId, $code]);
+    return [
+        'code' => $code,
+        'expires_minutes' => $minutes,
+        'expires_at_ms' => (time() + $minutes * 60) * 1000,
+    ];
+}
+
 if ($path === '/api/media/upload' && $method === 'POST') {
     rate_limit('media_upload', 40, 600);
     $user = require_user();
@@ -724,11 +764,23 @@ if ($path === '/api/media/upload' && $method === 'POST') {
         $left = max(0, (int)$limits['monthly_upload_mb'] - (int)floor($used / 1048576));
         fail('quota_exceeded', 'سهمیهٔ ماهانهٔ ارسال رسانهٔ تو پر شده است (باقی‌مانده: ' . $left . ' مگابایت).', 403);
     }
+    $realMime = '';
+    if (function_exists('mime_content_type')) {
+        $realMime = strtolower((string)@mime_content_type((string)$file['tmp_name']));
+    }
+    if (str_starts_with($realMime, 'image/')) {
+        fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس قبول نیست.', 415);
+    }
     $originalName = (string)($file['name'] ?? '');
-    $ext = strtolower((string)pathinfo($originalName, PATHINFO_EXTENSION));
+    $rawExt = strtolower((string)pathinfo($originalName, PATHINFO_EXTENSION));
     $kind = strtolower(trim((string)($_POST['kind'] ?? ''))) === 'video' ? 'video' : 'audio';
-    $ext = media_allowed_ext($ext, $kind);
-    $mime = trim((string)($_POST['mime'] ?? ''));
+    [$kind, $ext] = media_upload_kind($rawExt, (string)($_POST['mime'] ?? ''), $kind);
+    $postMime = trim((string)($_POST['mime'] ?? ''));
+    if ($postMime !== '' && str_starts_with(strtolower($postMime), 'image/')) {
+        fail('invalid_type', 'فقط آهنگ و فیلم می‌شود فرستاد؛ عکس قبول نیست.', 415);
+    }
+    $mime = $postMime;
+    if ($mime !== '' && str_starts_with(strtolower($mime), 'image/')) $mime = '';
     if ($mime === '' || strlen($mime) > 100) $mime = ($kind === 'video' ? 'video/' : 'audio/') . ($ext === 'mp3' ? 'mpeg' : $ext);
     $title = clean_text_field($_POST, 'title', 150);
     if ($title === '') $title = (string)pathinfo($originalName, PATHINFO_FILENAME);
@@ -756,9 +808,12 @@ if ($path === '/api/media/upload' && $method === 'POST') {
     stat_bump('media_upload');
     $row = media_row($id);
     $usedAfter = media_quota_used($uid);
+    // The 6-digit code is generated automatically right after the upload.
+    $share = create_media_share($id, $uid);
     respond([
         'ok' => true,
         'media' => media_public($row),
+        'share' => $share + ['media' => media_public($row)],
         'quota' => [
             'used_bytes' => $usedAfter,
             'limit_bytes' => $monthBytes,
@@ -780,22 +835,12 @@ if ($path === '/api/media/send' && $method === 'POST') {
     if ($row === null || (int)$row['owner_id'] !== $uid) {
         fail('not_found', 'این رسانه پیدا نشد.', 404);
     }
-    $minutes = max(1, min(1440, (int)setting('share_code_minutes', '30')));
-    $pdo = db();
-    // Keep one open code per media item: expire older unused codes.
-    $pdo->prepare('UPDATE media_shares SET expires_at = NOW() WHERE media_id = ? AND used_at IS NULL AND expires_at > NOW()')
-        ->execute([$mediaId]);
-    $code = unique_code6('media_shares');
-    $pdo->prepare(
-        'INSERT INTO media_shares (media_id, sender_id, code, expires_at, created_at)
-         VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ' . $minutes . ' MINUTE), NOW())'
-    )->execute([$mediaId, $uid, $code]);
-    $expiresTs = time() + $minutes * 60;
+    $share = create_media_share($mediaId, $uid);
     respond([
         'ok' => true,
-        'code' => $code,
-        'expires_minutes' => $minutes,
-        'expires_at_ms' => $expiresTs * 1000,
+        'code' => $share['code'],
+        'expires_minutes' => $share['expires_minutes'],
+        'expires_at_ms' => $share['expires_at_ms'],
         'media' => media_public($row),
     ]);
 }
@@ -916,7 +961,13 @@ function sync_room_by_code(string $code): ?array {
     return $row ?: null;
 }
 
-function sync_state_for(array $room, int $userId): array {
+/** Stable random key the app keeps per install so a guest can listen without an account. */
+function sync_guest_key(array $src, string $field = 'guest_key'): string {
+    $g = preg_replace('/[^A-Za-z0-9_-]/', '', (string)($src[$field] ?? '')) ?? '';
+    return strlen($g) >= 16 ? substr($g, 0, 48) : '';
+}
+
+function sync_state_for(array $room, int $userId, string $guestKey = ''): array {
     $pdo = db();
     $stmt = $pdo->prepare('SELECT * FROM sync_state WHERE room_id = ? LIMIT 1');
     $stmt->execute([$room['id']]);
@@ -936,15 +987,21 @@ function sync_state_for(array $room, int $userId): array {
         $row = media_row($mediaId);
         if ($row !== null) $media = media_public($row);
     }
-    $stmt = $pdo->prepare('SELECT user_id, name, last_seen_at FROM sync_members WHERE room_id = ? ORDER BY joined_at ASC');
+    $stmt = $pdo->prepare('SELECT user_id, guest_key, name, last_seen_at FROM sync_members WHERE room_id = ? ORDER BY joined_at ASC');
     $stmt->execute([$room['id']]);
     $members = [];
-    $isHost = (int)$room['host_id'] === $userId;
+    $isHost = $userId > 0 && (int)$room['host_id'] === $userId;
+    $onlineSince = time() - 20;
     foreach ($stmt->fetchAll() as $m) {
+        $seen = strtotime((string)$m['last_seen_at']);
         $members[] = [
-            'is_host' => (int)$m['user_id'] === (int)$room['host_id'],
+            'is_host' => (int)$m['user_id'] > 0 && (int)$m['user_id'] === (int)$room['host_id'],
+            'is_guest' => (int)$m['user_id'] === 0,
+            'is_me' => $userId > 0
+                ? (int)$m['user_id'] === $userId
+                : ((int)$m['user_id'] === 0 && $guestKey !== '' && hash_equals((string)$m['guest_key'], $guestKey)),
             'name' => (string)$m['name'],
-            'online' => (time() - strtotime((string)$m['last_seen_at'])) < 20,
+            'online' => $seen !== false && $seen >= $onlineSince,
         ];
     }
     $title = (string)$st['title'];
@@ -1044,30 +1101,42 @@ if ($path === '/api/sync/create' && $method === 'POST') {
 }
 
 if ($path === '/api/sync/join' && $method === 'POST') {
-    rate_limit('sync_join', 30, 600);
-    $user = require_user();
-    $uid = (int)$user['id'];
+    rate_limit('sync_join', 60, 600);
+    $user = current_user();
+    $uid = $user !== null ? (int)$user['id'] : 0;
     $in = body();
+    $guestKey = $uid === 0 ? sync_guest_key($in) : '';
+    if ($uid === 0 && $guestKey === '') {
+        fail('unauthorized', 'برای پیوستن به اتاق یا وارد حساب شو یا از نسخهٔ جدید برنامه استفاده کن.', 401);
+    }
     $code = preg_replace('/[^0-9]/', '', to_english_digits((string)($in['code'] ?? ''))) ?? '';
     if (strlen($code) !== 6) fail('invalid_code', 'کد شش رقمی اتاق را کامل وارد کن.');
     $room = sync_room_by_code($code);
     if ($room === null) fail('room_not_found', 'اتاقی با این کد باز نیست.');
     $pdo = db();
-    $name = trim((string)($user['name'] ?? ''));
-    if ($name === '') {
-        $p = (string)$user['phone'];
-        $name = strlen($p) >= 7 ? substr($p, 0, 4) . '***' . substr($p, -2) : 'کاربر آوا';
+    if ($uid === 0) {
+        $guestName = clean_text_field($in, 'name', 40);
+        $name = $guestName !== '' ? $guestName : 'مهمان آوا';
+    } else {
+        $name = trim((string)($user['name'] ?? ''));
+        if ($name === '') {
+            $p = (string)$user['phone'];
+            $name = strlen($p) >= 7 ? substr($p, 0, 4) . '***' . substr($p, -2) : 'کاربر آوا';
+        }
     }
     $pdo->prepare(
-        'INSERT INTO sync_members (room_id, user_id, name, joined_at, last_seen_at) VALUES (?, ?, ?, NOW(), NOW())
+        'INSERT INTO sync_members (room_id, user_id, guest_key, name, joined_at, last_seen_at)
+         VALUES (?, ?, ?, ?, NOW(), NOW())
          ON DUPLICATE KEY UPDATE last_seen_at = NOW(), name = VALUES(name)'
-    )->execute([$room['id'], $uid, mb_substr($name, 0, 60)]);
-    respond(['ok' => true, 'room' => sync_state_for($room, $uid)]);
+    )->execute([$room['id'], $uid, $guestKey, mb_substr($name, 0, 60)]);
+    respond(['ok' => true, 'room' => sync_state_for($room, $uid, $guestKey)]);
 }
 
 if ($path === '/api/sync/state' && $method === 'GET') {
-    $user = require_user();
-    $uid = (int)$user['id'];
+    $user = current_user();
+    $uid = $user !== null ? (int)$user['id'] : 0;
+    $guestKey = $uid === 0 ? sync_guest_key($_GET) : '';
+    if ($uid === 0 && $guestKey === '') fail('unauthorized', 'ابتدا وارد حساب شوید.', 401);
     $code = preg_replace('/[^0-9]/', '', to_english_digits((string)($_GET['code'] ?? ''))) ?? '';
     $since = (int)($_GET['since'] ?? 0);
     $wait = ($_GET['wait'] ?? '1') === '1';
@@ -1077,11 +1146,21 @@ if ($path === '/api/sync/state' && $method === 'GET') {
         respond(['ok' => false, 'error' => 'room_closed', 'message' => 'اتاق بسته شد یا دیگر وجود ندارد.', 'room' => null], 200);
     }
     $pdo = db();
-    $stmt = $pdo->prepare('SELECT user_id FROM sync_members WHERE room_id = ? AND user_id = ? LIMIT 1');
-    $stmt->execute([$room['id'], $uid]);
+    if ($uid > 0) {
+        $stmt = $pdo->prepare('SELECT user_id FROM sync_members WHERE room_id = ? AND user_id = ? AND guest_key = \'\' LIMIT 1');
+        $stmt->execute([$room['id'], $uid]);
+    } else {
+        $stmt = $pdo->prepare('SELECT user_id FROM sync_members WHERE room_id = ? AND user_id = 0 AND guest_key = ? LIMIT 1');
+        $stmt->execute([$room['id'], $guestKey]);
+    }
     if (!$stmt->fetch()) fail('not_member', 'تو عضو این اتاق نیستی.', 403);
-    $pdo->prepare('UPDATE sync_members SET last_seen_at = NOW() WHERE room_id = ? AND user_id = ?')
-        ->execute([$room['id'], $uid]);
+    if ($uid > 0) {
+        $pdo->prepare('UPDATE sync_members SET last_seen_at = NOW() WHERE room_id = ? AND user_id = ? AND guest_key = \'\'')
+            ->execute([$room['id'], $uid]);
+    } else {
+        $pdo->prepare('UPDATE sync_members SET last_seen_at = NOW() WHERE room_id = ? AND user_id = 0 AND guest_key = ?')
+            ->execute([$room['id'], $guestKey]);
+    }
     // Short poll: wait up to ~1.1s for a newer version to keep play/pause near instant.
     if ($wait && $since > 0) {
         $deadline = microtime(true) + 1.1;
@@ -1092,7 +1171,7 @@ if ($path === '/api/sync/state' && $method === 'GET') {
             if ((int)$st->fetchColumn() !== $since) break;
         }
     }
-    respond(['ok' => true, 'room' => sync_state_for($room, $uid)]);
+    respond(['ok' => true, 'room' => sync_state_for($room, $uid, $guestKey)]);
 }
 
 if ($path === '/api/sync/update' && $method === 'POST') {
@@ -1156,25 +1235,30 @@ if ($path === '/api/sync/update' && $method === 'POST') {
                 playing = ?, version = version + 1, updated_at_ms = ? WHERE room_id = ?'
     )->execute([$mediaId, $title, $kind, $pos, $duration, $playing, $nowMs, $room['id']]);
     $pdo->prepare('UPDATE sync_rooms SET media_id = ?, updated_at = NOW() WHERE id = ?')->execute([$mediaId, $room['id']]);
-    $pdo->prepare('UPDATE sync_members SET last_seen_at = NOW() WHERE room_id = ? AND user_id = ?')->execute([$room['id'], $uid]);
+    $pdo->prepare('UPDATE sync_members SET last_seen_at = NOW() WHERE room_id = ? AND user_id = ? AND guest_key = \'\'')->execute([$room['id'], $uid]);
     $room = $pdo->query('SELECT * FROM sync_rooms WHERE id = ' . (int)$room['id'])->fetch();
     respond(['ok' => true, 'room' => sync_state_for($room, $uid)]);
 }
 
 if (($path === '/api/sync/leave' || $path === '/api/sync/close') && $method === 'POST') {
-    $user = require_user();
-    $uid = (int)$user['id'];
+    $user = current_user();
+    $uid = $user !== null ? (int)$user['id'] : 0;
     $in = body();
+    $guestKey = $uid === 0 ? sync_guest_key($in) : '';
     $code = preg_replace('/[^0-9]/', '', to_english_digits((string)($in['code'] ?? ''))) ?? '';
     $room = sync_room_by_code($code);
     if ($room !== null) {
         $pdo = db();
-        if ((int)$room['host_id'] === $uid || $path === '/api/sync/close') {
-            if ((int)$room['host_id'] === $uid) {
-                $pdo->prepare('UPDATE sync_rooms SET closed_at = NOW() WHERE id = ?')->execute([$room['id']]);
+        if ($uid > 0 && (int)$room['host_id'] === $uid) {
+            $pdo->prepare('UPDATE sync_rooms SET closed_at = NOW() WHERE id = ?')->execute([$room['id']]);
+        } elseif ($path !== '/api/sync/close') {
+            if ($uid > 0) {
+                $pdo->prepare('DELETE FROM sync_members WHERE room_id = ? AND user_id = ? AND guest_key = \'\'')
+                    ->execute([$room['id'], $uid]);
+            } elseif ($guestKey !== '') {
+                $pdo->prepare('DELETE FROM sync_members WHERE room_id = ? AND user_id = 0 AND guest_key = ?')
+                    ->execute([$room['id'], $guestKey]);
             }
-        } else {
-            $pdo->prepare('DELETE FROM sync_members WHERE room_id = ? AND user_id = ?')->execute([$room['id'], $uid]);
         }
     }
     respond(['ok' => true]);
