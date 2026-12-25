@@ -68,7 +68,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.navigation.compose.rememberNavController
 import ir.nava.player.playback.PlayerViewModel
-import ir.nava.player.ui.components.GiftWelcomeHost
 import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.NavaTopBar
 import ir.nava.player.ui.components.rememberPlaybackPosition
@@ -80,15 +79,13 @@ import ir.nava.player.ui.screens.PlayerStylesScreen
 import ir.nava.player.ui.screens.PrivacyPolicyScreen
 import ir.nava.player.ui.screens.SettingsScreen
 import ir.nava.player.ui.screens.settings.AboutSettingsScreen
-import ir.nava.player.ui.screens.settings.AccountSettingsScreen
 import ir.nava.player.ui.screens.settings.AiSettingsScreen
 import ir.nava.player.ui.screens.settings.AppearanceSettingsScreen
 import ir.nava.player.ui.screens.settings.AudioSettingsScreen
 import ir.nava.player.ui.screens.settings.LibrarySettingsScreen
 import ir.nava.player.ui.screens.settings.PrivacySettingsScreen
 import ir.nava.player.ui.screens.settings.SecuritySettingsScreen
-import ir.nava.player.ui.screens.settings.SendMediaScreen
-import ir.nava.player.ui.screens.settings.SyncScreen
+import ir.nava.player.ui.screens.SupportSettingsScreen
 import ir.nava.player.ui.screens.SongsScreen
 import ir.nava.player.ui.screens.VideosScreen
 import ir.nava.player.ui.video.VideoPlayerActivity
@@ -119,9 +116,6 @@ fun NavaRoot(
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
 
     var hasPermission by remember { mutableStateOf(hasAnyMediaPermission(context)) }
-
-    // Admin-configured welcome gift celebration (shown once, after sign-in).
-    GiftWelcomeHost()
 
     // "Open with": a file handed to Nava from another app. Video files open
     // directly in the video player, songs start playing in the music player.
@@ -201,8 +195,7 @@ fun NavaRoot(
     // own header, so the tab bar and mini player step aside there.
     val showChrome = route != "editor" &&
         route != "player" &&
-        route != "account" &&
-        !route.startsWith("account/") &&
+        route != "support" &&
         route != "styles" &&
         route != "privacy" &&
         !route.startsWith("settings/")
@@ -212,7 +205,6 @@ fun NavaRoot(
         topBar = {
             if (showChrome) {
                 NavaTopBar(
-                    onAccount = { navController.navigate("account") { launchSingleTop = true } },
                     onPlayAll = {
                         val all = library.tracks.value
                         if (all.isNotEmpty()) {
@@ -342,7 +334,6 @@ fun NavaRoot(
             composable("settings") {
                 SettingsScreen(
                     library = library,
-                    onOpenAccount = { navController.navigate("account") },
                     onOpenAppearance = { navController.navigate("settings/appearance") },
                     onOpenEditor = { navController.navigate("editor") },
                     onOpenAudio = { navController.navigate("settings/audio") },
@@ -351,52 +342,13 @@ fun NavaRoot(
                     onOpenPrivacy = { navController.navigate("settings/privacy") },
                     onOpenAbout = { navController.navigate("settings/about") },
                     onOpenAi = { navController.navigate("settings/ai") },
-                    onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
-                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } },
+                    onOpenSupport = { navController.navigate("support") { launchSingleTop = true } },
                     onOpenStyles = { navController.navigate("styles") }
                 )
             }
 
-            composable("account") {
-                AccountSettingsScreen(
-                    onBack = { navController.popBackStack() },
-                    onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
-                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    onOpenSettings = { navController.navigate("settings") { launchSingleTop = true } }
-                )
-            }
-
-            composable("account/send") {
-                SendMediaScreen(
-                    player = player,
-                    library = library,
-                    onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    onOpenSync = { code ->
-                        navController.navigate("account/sync/$code") { launchSingleTop = true }
-                    }
-                )
-            }
-
-            composable("account/sync") {
-                SyncScreen(
-                    player = player,
-                    library = library,
-                    onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
-                )
-            }
-
-            composable("account/sync/{code}") { entry ->
-                val syncCode = entry.arguments?.getString("code").orEmpty()
-                SyncScreen(
-                    player = player,
-                    library = library,
-                    onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } },
-                    initialCode = syncCode
-                )
+            composable("support") {
+                SupportSettingsScreen(onBack = { navController.popBackStack() })
             }
 
             composable("settings/appearance") {
@@ -472,9 +424,6 @@ fun NavaRoot(
                     onBack = { navController.popBackStack() },
                     onOpenStyles = {
                         navController.navigate("styles") { launchSingleTop = true }
-                    },
-                    onOpenRoom = { code ->
-                        navController.navigate("account/sync/$code") { launchSingleTop = true }
                     }
                 )
             }

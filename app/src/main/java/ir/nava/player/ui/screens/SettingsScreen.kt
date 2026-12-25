@@ -16,17 +16,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,8 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import ir.nava.player.BuildConfig
-import ir.nava.player.data.AccountStore
 import ir.nava.player.data.LibraryStore
+import ir.nava.player.data.RemoteConfig
 import ir.nava.player.security.AppLock
 import ir.nava.player.ui.LibraryViewModel
 import ir.nava.player.ui.components.SettingsGroup
@@ -58,7 +56,6 @@ import ir.nava.player.ui.theme.PlayerStyle
 @Composable
 fun SettingsScreen(
     library: LibraryViewModel,
-    onOpenAccount: () -> Unit = {},
     onOpenEditor: () -> Unit = {},
     onOpenAppearance: () -> Unit = {},
     onOpenAudio: () -> Unit = {},
@@ -67,38 +64,20 @@ fun SettingsScreen(
     onOpenPrivacy: () -> Unit = {},
     onOpenAbout: () -> Unit = {},
     onOpenAi: () -> Unit = {},
-    onOpenSend: () -> Unit = {},
-    onOpenSync: () -> Unit = {},
+    onOpenSupport: () -> Unit = {},
     onOpenStyles: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val themeMode by library.themeMode.collectAsState()
-    val accentId by library.accentId.collectAsState()
     val playerStyleId by library.playerStyle.collectAsState()
     val tracks by library.tracks.collectAsState()
     val videos by library.videos.collectAsState()
+    val remote by RemoteConfig.config.collectAsState()
+    val donate = remote?.donate
 
     val lock = remember { AppLock(context) }
     val lockEnabled = lock.isEnabled
     val biometric = lock.biometricEnabled
-
-    val accountStore = remember { AccountStore(context) }
-    val accountRevision = AccountStore.revision
-    val accountSubtitle = remember(accountRevision) {
-        when {
-            !accountStore.loggedIn -> "ورود با شماره موبایل، اشتراک و کد فعال‌سازی"
-            accountStore.subActive ->
-                "اشتراک فعال · ${accountStore.subDaysLeft.coerceAtLeast(0)} روز مانده"
-            else -> "وارد شده با ${accountStore.phone} · اشتراک فعالی ندارد"
-        }
-    }
-    val accountTrailing = remember(accountRevision) {
-        when {
-            !accountStore.loggedIn -> "ورود"
-            accountStore.subActive -> "فعال"
-            else -> "بدون اشتراک"
-        }
-    }
 
     val themeLabel = when (themeMode) {
         LibraryStore.THEME_DARK -> "تیره"
@@ -179,63 +158,22 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(16.dp))
-        // «آوای من» sits above every other menu entry so the account
-        // and subscription are always one tap away.
-        SettingsGroup(title = "آوای من") {
-            SettingsNavRow(
-                icon = Icons.Filled.AccountCircle,
-                title = "حساب و اشتراک من",
-                subtitle = accountSubtitle,
-                trailingText = accountTrailing,
-                onClick = onOpenAccount
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-        SettingsGroup(title = "دوستان و اتاق") {
-            SettingsNavRow(
-                icon = Icons.Filled.Send,
-                title = "ارسال به دوست",
-                subtitle = "فرستادن آهنگ و فیلم با کد شش‌رقمی خودکار",
-                onClick = onOpenSend
-            )
-            SettingsNavRow(
-                icon = Icons.Filled.Groups,
-                title = "اتاق هم‌گام",
-                subtitle = "پخش هم‌زمان آهنگ و فیلم با دوستان",
-                onClick = onOpenSync
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-        SettingsGroup(title = "ویرایشگر") {
+        SettingsGroup(title = "ساخت و ویرایش آهنگ و ویدیو") {
             SettingsNavRow(
                 icon = Icons.Filled.Edit,
-                title = "ویرایش آهنگ و ویدیو",
+                title = "ویرایشگر رسانه",
                 subtitle = "برش، ادغام، میکس، ضبط صدا، تغییر صدا و ویرایش ویدیو",
                 onClick = onOpenEditor
             )
         }
 
-        Spacer(Modifier.height(16.dp))
-        SettingsGroup(title = "شخصی‌سازی") {
+        Spacer(Modifier.height(14.dp))
+        SettingsGroup(title = "ظاهر، رنگ و سبک پخش") {
             SettingsNavRow(
                 icon = Icons.Filled.Palette,
-                title = "ظاهر برنامه",
-                subtitle = "تم $themeLabel · رنگ و سبک پخش",
+                title = "ظاهر و قالب برنامه",
+                subtitle = "تم $themeLabel · رنگ، پس‌زمینه و چیدمان",
                 onClick = onOpenAppearance
-            )
-            SettingsNavRow(
-                icon = Icons.Filled.GraphicEq,
-                title = "صدا و اکولایزر",
-                subtitle = "اکولایزر، بیس و پهنای صدا",
-                onClick = onOpenAudio
-            )
-            SettingsNavRow(
-                icon = Icons.Filled.LibraryMusic,
-                title = "کتابخانه",
-                subtitle = "اسکن دوباره، تاریخچه و لینک‌ها",
-                onClick = onOpenLibrary
             )
             SettingsNavRow(
                 icon = Icons.Filled.Palette,
@@ -243,16 +181,40 @@ fun SettingsScreen(
                 subtitle = "سبک فعلی: ${PlayerStyle.fromId(playerStyleId).label}",
                 onClick = onOpenStyles
             )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SettingsGroup(title = "صدا، اکولایزر و سیستم پخش") {
+            SettingsNavRow(
+                icon = Icons.Filled.GraphicEq,
+                title = "صدا و اکولایزر",
+                subtitle = "اکولایزر، بیس، پهنای صدا، محو شدن و پخش در حین فیلم‌برداری",
+                onClick = onOpenAudio
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SettingsGroup(title = "کتابخانه، اسکن و نشانی‌ها") {
+            SettingsNavRow(
+                icon = Icons.Filled.LibraryMusic,
+                title = "کتابخانه و فایل‌ها",
+                subtitle = "اسکن دوباره، پوشه‌ها، تاریخچه و لینک‌ها",
+                onClick = onOpenLibrary
+            )
+        }
+
+        Spacer(Modifier.height(14.dp))
+        SettingsGroup(title = "هوش مصنوعی، ترجمه و زیرنویس") {
             SettingsNavRow(
                 icon = Icons.Filled.AutoAwesome,
                 title = "هوش مصنوعی و زیرنویس",
-                subtitle = "ترجمه، دوبله و زیرنویس آنلاین با کلید خودت",
+                subtitle = "ترجمه، دوبله، متن ترانه و زیرنویس آنلاین با کلید خودت",
                 onClick = onOpenAi
             )
         }
 
         Spacer(Modifier.height(14.dp))
-        SettingsGroup(title = "امنیت و حریم خصوصی") {
+        SettingsGroup(title = "قفل، امنیت و حریم خصوصی") {
             SettingsNavRow(
                 icon = Icons.Filled.Lock,
                 title = "قفل و امنیت",
@@ -273,7 +235,16 @@ fun SettingsScreen(
         }
 
         Spacer(Modifier.height(14.dp))
-        SettingsGroup(title = "درباره") {
+        SettingsGroup(title = "حمایت، پشتیبانی و دربارهٔ برنامه") {
+            if (donate?.enabled == true) {
+                SettingsNavRow(
+                    icon = Icons.Filled.Favorite,
+                    title = donate.title.ifBlank { "حمایت از آوا پلیر" },
+                    subtitle = donate.text.ifBlank { "صفحهٔ حمایت و دونیت" },
+                    trailingText = donate.button.ifBlank { "حمایت" },
+                    onClick = onOpenSupport
+                )
+            }
             SettingsNavRow(
                 icon = Icons.Filled.Info,
                 title = "درباره و پشتیبانی",

@@ -186,6 +186,35 @@ const GROUPS = [
             ['name' => 'support_bale', 'label' => 'آیدی بله/پیام‌رسان', 'type' => 'text'],
         ],
     ],
+    'donate' => [
+        'title' => 'صفحهٔ حمایت (دونیت)',
+        'fields' => [
+            ['name' => 'donate_enabled', 'label' => 'نمایش صفحهٔ حمایت در برنامه', 'type' => 'bool',
+                'hint' => 'تا وقتی خاموش باشد، ردیف «حمایت» در تنظیمات برنامه دیده نمی‌شود.'],
+            ['name' => 'donate_title', 'label' => 'عنوان صفحهٔ حمایت (برچسب)', 'type' => 'text', 'default' => 'حمایت از آوا پلیر'],
+            ['name' => 'donate_text', 'label' => 'متن صفحهٔ حمایت', 'type' => 'textarea',
+                'default' => 'اگر آوا پلیر برایت مفید بوده، می‌توانی از ادامهٔ توسعه‌اش حمایت کنی.'],
+            ['name' => 'donate_button', 'label' => 'متن دکمهٔ دونیت', 'type' => 'text', 'default' => 'حمایت می‌کنم'],
+            ['name' => 'donate_link', 'label' => 'لینک دکمهٔ دونیت', 'type' => 'text', 'ltr' => true,
+                'placeholder' => 'https://...',
+                'hint' => 'با زدن دکمه در برنامه همین لینک باز می‌شود.'],
+        ],
+    ],
+    'ads' => [
+        'title' => 'تبلیغات (تپسل و ادیوری)',
+        'fields' => [
+            ['name' => 'ads_enabled', 'label' => 'نمایش تبلیغات در برنامه', 'type' => 'bool',
+                'hint' => 'پیش‌فرض خاموش است؛ تا این گزینه روشن نشود هیچ تبلیغی درخواست یا نمایش داده نمی‌شود.'],
+            ['name' => 'ads_provider', 'label' => 'شبکهٔ تبلیغاتی فعال', 'type' => 'select',
+                'options' => ['none' => 'غیرفعال', 'tapsell' => 'تپسل', 'adivery' => 'ادیوری'], 'default' => 'none'],
+            ['name' => 'tapsell_app_id', 'label' => 'شناسهٔ اپ تپسل (App ID)', 'type' => 'text', 'ltr' => true],
+            ['name' => 'tapsell_banner_zone', 'label' => 'شناسهٔ جایگاه بنر تپسل (Zone ID)', 'type' => 'text', 'ltr' => true],
+            ['name' => 'tapsell_interstitial_zone', 'label' => 'شناسهٔ جایگاه میان‌برنامه‌ای تپسل (Zone ID)', 'type' => 'text', 'ltr' => true],
+            ['name' => 'adivery_app_id', 'label' => 'شناسهٔ اپ ادیوری (App ID)', 'type' => 'text', 'ltr' => true],
+            ['name' => 'adivery_banner_zone', 'label' => 'شناسهٔ جایگاه بنر ادیوری (Zone ID)', 'type' => 'text', 'ltr' => true],
+            ['name' => 'adivery_interstitial_zone', 'label' => 'شناسهٔ جایگاه میان‌برنامه‌ای ادیوری (Zone ID)', 'type' => 'text', 'ltr' => true],
+        ],
+    ],
 ];
 
 function plan_title_map(): array {
@@ -222,6 +251,8 @@ const NAV_SETTINGS = [
     'limits' => 'سهمیه‌ها و محدودیت‌ها',
     'store' => 'فروشگاه و پرداخت',
     'app' => 'برنامه و پشتیبانی',
+    'donate' => 'صفحهٔ حمایت (دونیت)',
+    'ads' => 'تبلیغات (تپسل و ادیوری)',
     'ftp' => 'میزبان دانلود',
     'ssl' => 'SSL و دامنه',
     'security' => 'امنیت و رمز عبور',
@@ -1691,7 +1722,7 @@ $q = trim((string)($_GET['q'] ?? ''));
               </select>
             <?php elseif ($f['type'] === 'textarea'): ?>
               <label><?= h($f['label']) ?></label>
-              <textarea name="<?= h($name) ?>" dir="ltr"><?= h((string)$value) ?></textarea>
+              <textarea name="<?= h($name) ?>" dir="<?= !empty($f['ltr']) ? 'ltr' : 'auto' ?>"><?= h((string)$value) ?></textarea>
             <?php else: ?>
               <label><?= h($f['label']) ?></label>
               <input type="text" name="<?= h($name) ?>" value="<?= h((string)$value) ?>" dir="auto" placeholder="<?= h((string)($f['placeholder'] ?? '')) ?>">

@@ -29,16 +29,6 @@ object DeviceTracker {
         val event = if (firstLaunch) "install" else "launch"
         CoroutineScope(Dispatchers.IO).launch {
             runCatching { AccountApi.trackDevice(app, event) }
-            // Keep the saved subscription/gift state fresh at every launch so
-            // the «آوای من» banner and the welcome-gift popup are up to date.
-            val store = AccountStore(app)
-            val token = store.token
-            if (token.isNotBlank()) {
-                val result = runCatching { AccountApi.me(token) }
-                result.onSuccess { store.saveAccount(it) }
-                val err = result.exceptionOrNull() as? AccountApi.ApiError
-                if (err?.status == 401) store.clear()
-            }
         }
     }
 }

@@ -7,7 +7,9 @@ import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.decode.VideoFrameDecoder
+import ir.nava.player.ads.AdsManager
 import ir.nava.player.data.DeviceTracker
+import ir.nava.player.data.RemoteConfig
 import ir.nava.player.playback.CameraMonitor
 import ir.nava.player.playback.EqualizerController
 
@@ -17,6 +19,8 @@ class NavaApp : Application(), ImageLoaderFactory {
         super.onCreate()
         createNotificationChannel()
         DeviceTracker.init(this)
+        RemoteConfig.init(this)
+        AdsManager.init(this)
         EqualizerController.init(this)
         // Needed even before playback starts, so a camera opened later is seen.
         CameraMonitor.ensureStarted(this)

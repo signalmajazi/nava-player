@@ -6,8 +6,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CoroutineScope
 import ir.nava.player.R
-import ir.nava.player.data.AccountApi
-import ir.nava.player.data.AccountStore
 import ir.nava.player.data.OnlineSubtitles
 import ir.nava.player.ai.AiTranslator
 import android.app.PictureInPictureParams
@@ -227,9 +225,6 @@ class VideoPlayerActivity : ComponentActivity() {
 
     private var enhancer: LoudnessEnhancer? = null
     private val workScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var syncCode: String? = null
-    private var syncHost: Boolean = false
-    private var syncJob: kotlinx.coroutines.Job? = null
 
     // Casting to a TV on the same Wi-Fi (DLNA / UPnP).
     internal data class CastUiState(
@@ -381,77 +376,6 @@ class VideoPlayerActivity : ComponentActivity() {
                 if (playbackState == Player.STATE_READY) updatePipParams()
             }
         })
-
-        // Synchronized watch room: the host streams his position, members follow it.
-        val code = intent.getStringExtra(EXTRA_SYNC_CODE)?.takeIf { it.isNotBlank() }
-        if (code != null) {
-            syncCode = code
-            syncHost = intent.getBooleanExtra(EXTRA_SYNC_HOST, false)
-            startSync(code)
-        }
-    }
-
-    /* ---------------- synchronized watch ---------------- */
-
-    private fun startSync(code: String) {
-        val account = AccountStore(this)
-        val token = account.token.ifBlank { null }
-        val guestKey = if (token == null) account.guestKey else ""
-        syncJob?.cancel()
-        syncJob = workScope.launch {
-            var since = 0
-            while (true) {
-                if (syncHost) {
-                    if (token == null) break
-                    val updated = withContext(Dispatchers.IO) {
-                        runCatching {
-                            AccountApi.syncUpdate(
-                                token = token,
-                                code = code,
-                                action = "state",
-                                positionMs = player.currentPosition.coerceAtLeast(0L),
-                                playing = player.playWhenReady
-                            )
-                        }
-                    }
-                    val err = (updated.exceptionOrNull() as? AccountApi.ApiError)?.code
-                    if (err == "room_closed" || err == "room_not_found" || err == "unauthorized") break
-                    if (updated.isSuccess) since = updated.getOrNull()?.version ?: since
-                    delay(1000L)
-                } else {
-                    val res = withContext(Dispatchers.IO) {
-                        runCatching {
-                            AccountApi.syncState(token, code, since = since, wait = true, guestKey = guestKey)
-                        }
-                    }
-                    val room = res.getOrNull()
-                    val err = (res.exceptionOrNull() as? AccountApi.ApiError)?.code
-                    if (err == "room_closed" || err == "room_not_found") {
-                        runOnUiThread {
-                            Toast.makeText(this@VideoPlayerActivity, "میزبان اتاق را بست.", Toast.LENGTH_SHORT).show()
-                            finish()
-                        }
-                        break
-                    }
-                    if (room != null) {
-                        since = room.version
-                        // The server already moves the position forward for the
-                        // time passed since the last update.
-                        val want = room.positionMs.coerceAtLeast(0L)
-                        val drift = want - player.currentPosition
-                        if (kotlin.math.abs(drift) > 1500L) {
-                            player.seekTo(want)
-                        }
-                        if (room.playing && !player.playWhenReady) {
-                            player.play()
-                        } else if (!room.playing && player.playWhenReady) {
-                            player.pause()
-                        }
-                    }
-                    delay(250L)
-                }
-            }
-        }
     }
 
     /** Loads the queue item at [queueIndex] into the player. */
@@ -1124,19 +1048,6 @@ class VideoPlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        syncJob?.cancel()
-        syncCode?.takeIf { it.isNotBlank() }?.let { roomCode ->
-            val account = AccountStore(this)
-            val token = account.token.ifBlank { null }
-            val guestKey = if (token == null) account.guestKey else ""
-            if (token != null || guestKey.isNotBlank()) {
-                val close = syncHost
-                Thread {
-                    runCatching { AccountApi.syncLeave(token, roomCode, close = close, guestKey = guestKey) }
-                }.start()
-            }
-            syncCode = null
-        }
         workScope.coroutineContext.cancelChildren()
         castDevice?.let { device ->
             Thread {
@@ -1162,8 +1073,6 @@ class VideoPlayerActivity : ComponentActivity() {
         private const val EXTRA_QUEUE_IDS = "extra_queue_ids"
         private const val EXTRA_QUEUE_MIMES = "extra_queue_mimes"
         private const val EXTRA_QUEUE_INDEX = "extra_queue_index"
-        private const val EXTRA_SYNC_CODE = "extra_sync_code"
-        private const val EXTRA_SYNC_HOST = "extra_sync_host"
         private const val MAX_QUEUE = 200
 
         fun intent(
@@ -1211,19 +1120,6 @@ class VideoPlayerActivity : ComponentActivity() {
                 putExtra(EXTRA_ID, -1L)
                 if (mime != null) putExtra(EXTRA_MIME, mime)
             }
-
-        /** Opens a video inside a synchronized watch room. */
-        fun intentForSync(
-            context: Context,
-            url: String,
-            title: String,
-            mime: String? = null,
-            code: String,
-            isHost: Boolean
-        ): Intent = intentForUrl(context, url, title, mime).apply {
-            putExtra(EXTRA_SYNC_CODE, code)
-            putExtra(EXTRA_SYNC_HOST, isHost)
-        }
 
         /**
          * Opens a list of internet video links in the normal video player.

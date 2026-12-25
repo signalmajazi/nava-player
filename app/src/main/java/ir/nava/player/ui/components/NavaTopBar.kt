@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
@@ -45,7 +44,6 @@ import ir.nava.player.ui.theme.LocalOnNavaGradient
 @Composable
 fun NavaTopBar(
     onPlayAll: (() -> Unit)? = null,
-    onAccount: (() -> Unit)? = null,
     onMore: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -90,16 +88,6 @@ fun NavaTopBar(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1
             )
-        }
-
-        if (onAccount != null) {
-            IconButton(onClick = onAccount) {
-                Icon(
-                    imageVector = Icons.Filled.AccountCircle,
-                    contentDescription = "آوای من",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
         }
 
         if (onPlayAll != null) {

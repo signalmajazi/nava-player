@@ -25,8 +25,8 @@ android {
         applicationId = "ir.nava.player"
         minSdk = 26
         targetSdk = 35
-        versionCode = 50
-        versionName = "2.27.0"
+        versionCode = 51
+        versionName = "2.28.0"
         vectorDrawables { useSupportLibrary = true }
     }
 
@@ -140,4 +140,13 @@ dependencies {
 
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-video:2.7.0")
+
+    // Ads (Tapsell + Adivery): the adapters in `ir.nava.player.ads` call the
+    // SDKs through reflection, so the app builds and runs without them and
+    // nothing is shown while the panel keeps "تبلیغات" off. When a network is
+    // enabled from the panel, add its SDK + repository here (official
+    // coordinates from the network's own docs):
+    //   maven { url = uri("https://maven.tapsell.ir") }
+    //   implementation("ir.tapsell.mediation:tapsell:<version>")
+    //   implementation("com.adivery:adivery-sdk:<version>")
 }

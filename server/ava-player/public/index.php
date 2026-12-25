@@ -345,6 +345,27 @@ if ($path === '/api/config' && $method === 'GET') {
             'email' => $s['support_email'] ?? '',
             'bale' => $s['support_bale'] ?? '',
         ],
+        'donate' => [
+            'enabled' => $on('donate_enabled'),
+            'title' => $s['donate_title'] ?? '',
+            'text' => $s['donate_text'] ?? '',
+            'button' => $s['donate_button'] ?? '',
+            'link' => $s['donate_link'] ?? '',
+        ],
+        'ads' => [
+            'enabled' => $on('ads_enabled'),
+            'provider' => (string)($s['ads_provider'] ?? 'none'),
+            'tapsell' => [
+                'app_id' => $s['tapsell_app_id'] ?? '',
+                'banner_zone' => $s['tapsell_banner_zone'] ?? '',
+                'interstitial_zone' => $s['tapsell_interstitial_zone'] ?? '',
+            ],
+            'adivery' => [
+                'app_id' => $s['adivery_app_id'] ?? '',
+                'banner_zone' => $s['adivery_banner_zone'] ?? '',
+                'interstitial_zone' => $s['adivery_interstitial_zone'] ?? '',
+            ],
+        ],
     ]);
 }
 

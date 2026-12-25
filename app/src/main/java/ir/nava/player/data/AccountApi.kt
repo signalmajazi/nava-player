@@ -85,12 +85,38 @@ object AccountApi {
         val uploadRequiresSub: Boolean = true
     )
 
+    /** «صفحهٔ حمایت» settings edited from the admin panel. */
+    data class ApiDonateConfig(
+        val enabled: Boolean = false,
+        val title: String = "",
+        val text: String = "",
+        val button: String = "",
+        val link: String = ""
+    )
+
+    /**
+     * Ad network settings. Both networks stay off until the admin turns
+     * them on; the app never shows an ad while [enabled] is false.
+     */
+    data class ApiAdsConfig(
+        val enabled: Boolean = false,
+        val provider: String = "none",
+        val tapsellAppId: String = "",
+        val tapsellBannerZone: String = "",
+        val tapsellInterstitialZone: String = "",
+        val adiveryAppId: String = "",
+        val adiveryBannerZone: String = "",
+        val adiveryInterstitialZone: String = ""
+    )
+
     data class ApiConfig(
         val billing: ApiBilling,
         val smsEnabled: Boolean,
         val plans: List<ApiPlan>,
         val gift: ApiGiftConfig,
         val media: ApiMediaConfig,
+        val donate: ApiDonateConfig,
+        val ads: ApiAdsConfig,
         val supportEmail: String,
         val supportBale: String
     )
@@ -270,6 +296,8 @@ object AccountApi {
             plans = parsePlans(root.optJSONArray("plans")),
             gift = parseGiftConfig(root.optJSONObject("gift") ?: JSONObject()),
             media = parseMediaConfig(root.optJSONObject("media") ?: JSONObject()),
+            donate = parseDonateConfig(root.optJSONObject("donate") ?: JSONObject()),
+            ads = parseAdsConfig(root.optJSONObject("ads") ?: JSONObject()),
             supportEmail = support.str("email"),
             supportBale = support.str("bale")
         )
@@ -1060,6 +1088,29 @@ object AccountApi {
         syncEnabled = json.optBoolean("sync_enabled", true),
         uploadRequiresSub = json.optBoolean("upload_requires_sub", true)
     )
+
+    private fun parseDonateConfig(json: JSONObject): ApiDonateConfig = ApiDonateConfig(
+        enabled = json.optBoolean("enabled", false),
+        title = json.str("title"),
+        text = json.str("text"),
+        button = json.str("button"),
+        link = json.str("link")
+    )
+
+    private fun parseAdsConfig(json: JSONObject): ApiAdsConfig {
+        val tapsell = json.optJSONObject("tapsell") ?: JSONObject()
+        val adivery = json.optJSONObject("adivery") ?: JSONObject()
+        return ApiAdsConfig(
+            enabled = json.optBoolean("enabled", false),
+            provider = json.str("provider", "none"),
+            tapsellAppId = tapsell.str("app_id"),
+            tapsellBannerZone = tapsell.str("banner_zone"),
+            tapsellInterstitialZone = tapsell.str("interstitial_zone"),
+            adiveryAppId = adivery.str("app_id"),
+            adiveryBannerZone = adivery.str("banner_zone"),
+            adiveryInterstitialZone = adivery.str("interstitial_zone")
+        )
+    }
 
     private fun parseGift(json: JSONObject): ApiGift = ApiGift(
         received = json.optBoolean("received", false),

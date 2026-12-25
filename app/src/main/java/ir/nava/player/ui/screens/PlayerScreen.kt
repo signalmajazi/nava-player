@@ -130,8 +130,7 @@ fun PlayerScreen(
     player: PlayerViewModel,
     library: LibraryViewModel,
     onBack: () -> Unit,
-    onOpenStyles: () -> Unit,
-    onOpenRoom: (String) -> Unit = {}
+    onOpenStyles: () -> Unit
 ) {
     val state by player.state.collectAsState()
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
@@ -785,8 +784,7 @@ fun PlayerScreen(
             onOpenQueue = {
                 showMore = false
                 showQueue = true
-            },
-            onOpenRoom = onOpenRoom
+            }
         )
     }
 
