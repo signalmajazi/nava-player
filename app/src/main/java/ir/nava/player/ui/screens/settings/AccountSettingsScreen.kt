@@ -20,13 +20,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CardGiftcard
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.DeleteForever
+import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Redeem
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -74,7 +80,11 @@ import java.util.TimeZone
  * deletion. Nothing from the phone's library is ever sent to the server.
  */
 @Composable
-fun AccountSettingsScreen(onBack: () -> Unit) {
+fun AccountSettingsScreen(
+    onBack: () -> Unit,
+    onOpenSend: () -> Unit = {},
+    onOpenSync: () -> Unit = {}
+) {
     val context = LocalContext.current
     val store = remember { AccountStore(context) }
     val scope = rememberCoroutineScope()
@@ -87,10 +97,20 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
     val subPlanTitle = remember(revision) { store.subPlanTitle }
     val subExpiresMs = remember(revision) { store.subExpiresAtMs }
     val subDaysLeft = remember(revision) { store.subDaysLeft }
+    val subHoursLeft = remember(revision) { store.subHoursLeft }
+    val giftReceived = remember(revision) { store.giftReceived }
+    val giftAmount = remember(revision) { store.giftAmount }
+    val giftUnit = remember(revision) { store.giftUnit }
+    val giftReceivedAt = remember(revision) { store.giftReceivedAt }
+    val limitMaxUploadMb = remember(revision) { store.limitMaxUploadMb }
+    val limitMonthlyUploadMb = remember(revision) { store.limitMonthlyUploadMb }
+    val limitMaxDevices = remember(revision) { store.limitMaxDevices }
+    val limitAiQuota = remember(revision) { store.limitAiQuota }
 
     var config by remember { mutableStateOf<AccountApi.ApiConfig?>(null) }
     var configError by remember { mutableStateOf<String?>(null) }
     var configLoading by remember { mutableStateOf(true) }
+    var quota by remember { mutableStateOf<AccountApi.ApiQuota?>(null) }
 
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
@@ -102,8 +122,11 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
     var resendUntil by remember { mutableStateOf(0L) }
     var nowMs by remember { mutableStateOf(System.currentTimeMillis()) }
 
-    var nameInput by remember(revision) { mutableStateOf(userName) }
+    var nameInput by remember { mutableStateOf(userName) }
     var savingName by remember { mutableStateOf(false) }
+    // Only follows the server name when it actually changes, so a refresh in the
+    // background never wipes what the user is typing right now.
+    LaunchedEffect(userName) { nameInput = userName }
 
     var redeemInput by remember { mutableStateOf("") }
     var redeeming by remember { mutableStateOf(false) }
@@ -129,6 +152,16 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
             }
             historyLoading = false
             result.onSuccess { history = it }
+        }
+    }
+
+    fun loadQuota() {
+        if (!store.loggedIn) return
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AccountApi.mediaMine(store.token).quota }
+            }
+            result.onSuccess { quota = it }
         }
     }
 
@@ -217,9 +250,9 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
     }
 
     fun saveName() {
-        val clean = nameInput.trim().take(60)
-        if (clean == nameInput.trim() && clean == store.name) {
-            showNotice("نام تغییری نکرد.")
+        val clean = nameInput.trim().replace(Regex("\\s+"), " ").take(60)
+        if (clean == store.name) {
+            showNotice("نام نمایشی تغییری نکرد.")
             return
         }
         savingName = true
@@ -231,7 +264,8 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
             result.fold(
                 onSuccess = { user ->
                     store.saveUser(user)
-                    showNotice(if (user.name.isBlank()) "نام پاک شد." else "نام ذخیره شد.")
+                    nameInput = user.name
+                    showNotice(if (user.name.isBlank()) "نام نمایشی پاک شد." else "نام نمایشی ذخیره شد.")
                 },
                 onFailure = { error ->
                     if ((error as? AccountApi.ApiError)?.status == 401) {
@@ -328,6 +362,9 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
         if (loggedIn) {
             refreshAccount(silent = true)
             loadHistory()
+            loadQuota()
+        } else {
+            quota = null
         }
     }
     LaunchedEffect(step, resendUntil) {
@@ -338,6 +375,17 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
             }
         }
     }
+    // Live countdown: every second when less than two days remain so the
+    // "hours left" banner is exact, once a minute otherwise.
+    LaunchedEffect(loggedIn, subActive, subExpiresMs) {
+        nowMs = System.currentTimeMillis()
+        if (!loggedIn || !subActive || subExpiresMs <= 0L) return@LaunchedEffect
+        while (true) {
+            val left = subExpiresMs - System.currentTimeMillis()
+            delay(if (left in 0..(2L * 86_400_000L)) 1000L else 60_000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
 
     val activeStore = config?.billing?.activeStore ?: "none"
     val storeTitle = when (activeStore) {
@@ -345,6 +393,20 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
         "bazaar" -> "بازار"
         else -> ""
     }
+    val mediaCfg = config?.media
+    val uploadAvailable = mediaCfg?.uploadEnabled ?: true
+    val syncAvailable = mediaCfg?.syncEnabled ?: true
+    val uploadNeedsSub = mediaCfg?.uploadRequiresSub ?: true
+
+    // Remaining subscription time, counted down live from the expiry moment.
+    val leftMs = if (subExpiresMs > 0L) (subExpiresMs - nowMs).coerceAtLeast(0L)
+    else subDaysLeft * 86_400_000L + subHoursLeft * 3_600_000L
+    val isExpiredNow = subActive && subExpiresMs > 0L && leftMs <= 0L
+    val daysLeftLive = (leftMs / 86_400_000L).toInt()
+    val hoursLeftLive = ((leftMs % 86_400_000L) / 3_600_000L).toInt()
+    val minutesLeftLive = ((leftMs % 3_600_000L) / 60_000L).toInt()
+    val secondsLeftLive = ((leftMs % 60_000L) / 1000L).toInt()
+    val underOneDay = subActive && leftMs in 1..86_399_999L
 
     SettingsPage(
         title = "آوای من",
@@ -560,84 +622,257 @@ fun AccountSettingsScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-            } else if (subActive) {
+            } else {
+                val bannerBg = when {
+                    !subActive || isExpiredNow -> MaterialTheme.colorScheme.surfaceContainerHighest
+                    underOneDay -> MaterialTheme.colorScheme.tertiaryContainer
+                    else -> MaterialTheme.colorScheme.primaryContainer
+                }
+                val bannerFg = when {
+                    !subActive || isExpiredNow -> MaterialTheme.colorScheme.onSurfaceVariant
+                    underOneDay -> MaterialTheme.colorScheme.onTertiaryContainer
+                    else -> MaterialTheme.colorScheme.onPrimaryContainer
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.primaryContainer),
+                            .background(bannerBg),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.CheckCircle,
+                            imageVector = if (subActive && !isExpiredNow) Icons.Filled.CheckCircle
+                            else Icons.Filled.WorkspacePremium,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                            tint = bannerFg,
                             modifier = Modifier.size(24.dp)
                         )
                     }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "اشتراک فعال",
+                            text = when {
+                                isExpiredNow -> "اشتراکت همین حالا تمام شد"
+                                subActive -> if (underOneDay) "اشتراکت دارد تمام می‌شود" else "اشتراک فعال"
+                                else -> "اشتراک فعالی نداری"
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary
+                            color = if (subActive && !isExpiredNow) {
+                                if (underOneDay) MaterialTheme.colorScheme.onTertiaryContainer
+                                else MaterialTheme.colorScheme.primary
+                            } else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${subPlanTitle.ifBlank { "اشتراک آوا" }} · تا ${formatJalaliDate(subExpiresMs)}",
+                            text = when {
+                                subActive && !isExpiredNow ->
+                                    "${subPlanTitle.ifBlank { "اشتراک آوا" }} · تا ${formatJalaliDate(subExpiresMs)}"
+                                subActive && isExpiredNow ->
+                                    "برای ادامه، اشتراک را تمدید کن."
+                                else ->
+                                    "با یکی از پلن‌های زیر یا یک کد فعال‌سازی اشتراک بگیر."
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(MaterialTheme.colorScheme.primaryContainer)
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
-                    ) {
-                        Text(
-                            text = "${toPersianDigits(subDaysLeft.coerceAtLeast(0).toString())} روز مانده",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            fontWeight = FontWeight.Medium
-                        )
+                    if (loggedIn && subActive && !isExpiredNow) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(bannerBg)
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = remainingLabel(
+                                    daysLeftLive, hoursLeftLive, minutesLeftLive, secondsLeftLive
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = bannerFg,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.WorkspacePremium,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(24.dp)
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "اشتراک فعالی نداری",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "با یکی از پلن‌های زیر یا یک کد فعال‌سازی اشتراک بگیر.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                if (underOneDay) {
+                    SettingsSectionHint(
+                        "کمتر از یک روز از اشتراکت مانده؛ با خرید پلن جدید یا کد فعال‌سازی، مدت باقی‌مانده حفظ و به آن اضافه می‌شود."
+                    )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
+
+        /* ---------------- welcome gift ---------------- */
+        if (loggedIn && giftReceived) {
+            SettingsGroup(title = "هدیهٔ آوا") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(MaterialTheme.colorScheme.secondaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CardGiftcard,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = giftLabel(giftAmount, giftUnit),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = if (giftReceivedAt.isNotBlank()) {
+                                "هدیهٔ خوش‌آمدگویی · ${formatJalaliDate(parseServerDateToMs(giftReceivedAt))}"
+                            } else {
+                                "هدیهٔ خوش‌آمدگویی آوا"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                SettingsSectionHint("این هدیه به حساب تو اضافه شد و در دریافت اشتراک‌ها ثبت است.")
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        /* ---------------- subscription features ---------------- */
+        if (loggedIn) {
+            SettingsGroup(title = "امکانات اشتراک من") {
+                InfoRow(
+                    icon = Icons.Filled.DataUsage,
+                    title = "حجم هر فایل",
+                    value = if (limitMaxUploadMb > 0) "تا ${toPersianDigits(limitMaxUploadMb.toString())} مگابایت"
+                    else "نامحدود"
+                )
+                Spacer(Modifier.height(8.dp))
+                val q = quota
+                InfoRow(
+                    icon = Icons.Filled.CloudUpload,
+                    title = "حجم ارسال این ماه",
+                    value = if (q != null && q.limitBytes > 0L) {
+                        "${q.usedText} از ${q.limitText}"
+                    } else if (limitMonthlyUploadMb > 0) {
+                        "تا ${toPersianDigits(limitMonthlyUploadMb.toString())} مگابایت در ماه"
+                    } else "نامحدود"
+                )
+                Spacer(Modifier.height(8.dp))
+                InfoRow(
+                    icon = Icons.Filled.Devices,
+                    title = "دستگاه‌های همزمان",
+                    value = if (limitMaxDevices > 0) "${toPersianDigits(limitMaxDevices.toString())} دستگاه"
+                    else "نامحدود"
+                )
+                Spacer(Modifier.height(8.dp))
+                InfoRow(
+                    icon = Icons.Filled.WorkspacePremium,
+                    title = "سهمیهٔ هوش مصنوعی",
+                    value = if (limitAiQuota > 0) "${toPersianDigits(limitAiQuota.toString())} بار در ماه"
+                    else "بدون سهمیه"
+                )
+                if (!subActive || isExpiredNow) {
+                    SettingsSectionHint(
+                        "این سقف‌ها برای هر پلن از پنل تعیین می‌شود. با اشتراک فعال می‌شوند."
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+
+            SettingsGroup(title = "ارسال و پخش مشترک") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .clickable {
+                                when {
+                                    !loggedIn -> showNotice("اول وارد حساب شو.", true)
+                                    !uploadAvailable ->
+                                        showNotice("ارسال رسانه توسط مدیر موقتاً غیرفعال شده است.", true)
+                                    uploadNeedsSub && (!subActive || isExpiredNow) ->
+                                        showNotice("ارسال به دوست مخصوص اعضای اشتراک است؛ اول اشتراک بگیر.", true)
+                                    else -> onOpenSend()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        Column {
+                            Icon(
+                                imageVector = Icons.Filled.Send,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "ارسال به دوست",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "کد ۶ رقمی بساز و به دوستت بده",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                            .clickable {
+                                when {
+                                    !loggedIn -> showNotice("اول وارد حساب شو.", true)
+                                    !syncAvailable ->
+                                        showNotice("پخش همگام توسط مدیر موقتاً غیرفعال شده است.", true)
+                                    uploadNeedsSub && (!subActive || isExpiredNow) ->
+                                        showNotice("پخش همگام مخصوص اعضای اشتراک است؛ اول اشتراک بگیر.", true)
+                                    else -> onOpenSync()
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 12.dp)
+                    ) {
+                        Column {
+                            Icon(
+                                imageVector = Icons.Filled.Groups,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "پخش همگام",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "آهنگ و فیلم را با دوستت همزمان ببینید",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                SettingsSectionHint(
+                    "دریافت با کد و اتاق‌های همگام برای آهنگ و فیلم هر دو کار می‌کند؛ کد را با دوستت به اشتراک بگذار."
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+        }
 
         /* ---------------- plans ---------------- */
         SettingsGroup(title = "پلن‌های اشتراک") {
@@ -950,11 +1185,69 @@ private fun PlanCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (plan.badge.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = plan.badge,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+            }
             Text(
                 text = plan.priceText.ifBlank { "—" },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
+            )
+        }
+        if (plan.description.isNotBlank()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = plan.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (plan.features.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            plan.features.forEach { feature ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = feature,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Spacer(Modifier.height(3.dp))
+            }
+        }
+        val limits = buildList {
+            if (plan.maxUploadMb > 0) add("هر فایل تا ${toPersianDigits(plan.maxUploadMb.toString())} مگابایت")
+            if (plan.monthlyUploadMb > 0) add("${toPersianDigits(plan.monthlyUploadMb.toString())} مگابایت در ماه")
+            if (plan.maxDevices > 0) add("${toPersianDigits(plan.maxDevices.toString())} دستگاه")
+            if (plan.aiQuota > 0) add("${toPersianDigits(plan.aiQuota.toString())} سهمیهٔ هوش مصنوعی")
+            if (plan.giftEligible) add("شامل هدیهٔ خوش‌آمدگویی")
+        }
+        if (limits.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = limits.joinToString(" · "),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
         Spacer(Modifier.height(10.dp))
@@ -986,6 +1279,59 @@ private fun PlanCard(
 }
 
 /* ======================== helpers ======================== */
+
+@Composable
+private fun InfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    value: String
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(MaterialTheme.colorScheme.primaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.Medium
+        )
+    }
+}
+
+/** Short countdown text: days when far away, hours/minutes/seconds when close. */
+private fun remainingLabel(days: Int, hours: Int, minutes: Int, seconds: Int): String = when {
+    days >= 1 -> "${toPersianDigits(days.toString())} روز مانده"
+    hours >= 1 -> "${toPersianDigits(hours.toString())} ساعت و ${toPersianDigits(minutes.toString())} دقیقه مانده"
+    minutes >= 1 -> "${toPersianDigits(minutes.toString())} دقیقه مانده"
+    else -> "${toPersianDigits(seconds.coerceAtLeast(0).toString())} ثانیه مانده"
+}
+
+private fun giftLabel(amount: Int, unit: String): String {
+    val n = toPersianDigits(amount.toString())
+    return when (unit) {
+        "days" -> "$n روز هدیه"
+        "minutes" -> "$n دقیقه هدیه"
+        else -> "$n ساعت هدیه"
+    }
+}
 
 private fun sourceLabel(source: String): String = when (source) {
     "redeem" -> "کد فعال‌سازی"

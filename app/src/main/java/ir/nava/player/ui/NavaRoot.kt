@@ -68,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import androidx.navigation.compose.rememberNavController
 import ir.nava.player.playback.PlayerViewModel
+import ir.nava.player.ui.components.GiftWelcomeHost
 import ir.nava.player.ui.components.MiniPlayer
 import ir.nava.player.ui.components.NavaTopBar
 import ir.nava.player.ui.components.rememberPlaybackPosition
@@ -86,6 +87,8 @@ import ir.nava.player.ui.screens.settings.AudioSettingsScreen
 import ir.nava.player.ui.screens.settings.LibrarySettingsScreen
 import ir.nava.player.ui.screens.settings.PrivacySettingsScreen
 import ir.nava.player.ui.screens.settings.SecuritySettingsScreen
+import ir.nava.player.ui.screens.settings.SendMediaScreen
+import ir.nava.player.ui.screens.settings.SyncScreen
 import ir.nava.player.ui.screens.SongsScreen
 import ir.nava.player.ui.screens.VideosScreen
 import ir.nava.player.ui.video.VideoPlayerActivity
@@ -116,6 +119,9 @@ fun NavaRoot(
     val position = rememberPlaybackPosition(player, state.isPlaying, state.mediaId)
 
     var hasPermission by remember { mutableStateOf(hasAnyMediaPermission(context)) }
+
+    // Admin-configured welcome gift celebration (shown once, after sign-in).
+    GiftWelcomeHost()
 
     // "Open with": a file handed to Nava from another app. Video files open
     // directly in the video player, songs start playing in the music player.
@@ -196,6 +202,7 @@ fun NavaRoot(
     val showChrome = route != "editor" &&
         route != "player" &&
         route != "account" &&
+        !route.startsWith("account/") &&
         route != "styles" &&
         route != "privacy" &&
         !route.startsWith("settings/")
@@ -348,7 +355,27 @@ fun NavaRoot(
             }
 
             composable("account") {
-                AccountSettingsScreen(onBack = { navController.popBackStack() })
+                AccountSettingsScreen(
+                    onBack = { navController.popBackStack() },
+                    onOpenSend = { navController.navigate("account/send") { launchSingleTop = true } },
+                    onOpenSync = { navController.navigate("account/sync") { launchSingleTop = true } }
+                )
+            }
+
+            composable("account/send") {
+                SendMediaScreen(
+                    player = player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
+                )
+            }
+
+            composable("account/sync") {
+                SyncScreen(
+                    player = player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate("player") { launchSingleTop = true } }
+                )
             }
 
             composable("settings/appearance") {
